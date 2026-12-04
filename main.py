@@ -1,10 +1,12 @@
+import os
+
 import requests
 from flask import Flask, jsonify
 
 app = Flask(__name__)
 cache = {}
 base_url = "https://api.ipinfo.io/lite/"
-token = "?token=3b53e14f65658f"
+TOKEN = os.environ.get("IPINFO_TOKEN", "")
 
 @app.route("/api/<ip>")
 def get_ip_api(ip):
@@ -13,10 +15,13 @@ def get_ip_api(ip):
         return jsonify(cache[ip])
     
     print(f"{ip} için YENİ İSTEK yapılıyor...")
-    url = base_url + ip + token
-    response = requests.get(url)
+    response = requests.get(base_url + ip, params={"token": TOKEN}, timeout=10)
+    if response.status_code != 200:
+        return jsonify({"error": "IP bilgisi alınamadı", "status": response.status_code}), 502
     data = response.json()
     cache[ip] = data
     return jsonify(data)
+
+
 if __name__ == "__main__":
     app.run(debug=True)
