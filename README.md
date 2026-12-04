@@ -17,14 +17,14 @@ Projeyi bilgisayarınızda çalıştırmak için aşağıdaki adımları izleyin
 
 1.  **Depoyu Klonlayın:**
     ```bash
-    git clone [https://github.com/suaybsavcu/-ip-address-detailer.git](https://github.com/suaybsavcu/-ip-address-detailer.git)
+    git clone https://github.com/suaybsavcu/-ip-address-detailer.git
     cd -ip-address-detailer
     ```
 
 2.  **Gerekli Kütüphaneleri Yükleyin:**
     Python ve pip'in yüklü olduğundan emin olun, ardından:
     ```bash
-    pip install flask requests
+    pip install -r requirements.txt
     ```
 
 3.  **Uygulamayı Çalıştırın:**
@@ -41,4 +41,17 @@ Uygulama çalıştıktan sonra tarayıcınızdan veya Postman gibi bir araçtan 
 
 **Örnek İstek:**
 Tarayıcınıza şunu yazın:
-`http://127.0
+`http://127.0.0.1:5000/api/8.8.8.8`
+
+## 🔑 API Anahtarı
+
+[ipinfo.io](https://ipinfo.io) üzerinden ücretsiz bir token alın ve çalıştırmadan önce ortam değişkeni olarak tanımlayın:
+
+```bash
+# Linux / macOS
+export IPINFO_TOKEN=token_buraya
+# Windows (PowerShell)
+$env:IPINFO_TOKEN="token_buraya"
+```
+
+Token'ı asla koda yazmayın.
