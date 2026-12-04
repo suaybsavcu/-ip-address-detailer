@@ -6,7 +6,7 @@ from flask import Flask, jsonify
 app = Flask(__name__)
 cache = {}
 base_url = "https://api.ipinfo.io/lite/"
-TOKEN = os.environ.get("IPINFO_TOKEN", "")
+TOKEN = os.environ.get("IPINFO_TOKEN", "API-KEY")  # ipinfo.io token: buraya yaz ya da IPINFO_TOKEN tanımla
 
 @app.route("/api/<ip>")
 def get_ip_api(ip):

@@ -45,7 +45,7 @@ Tarayıcınıza şunu yazın:
 
 ## 🔑 API Anahtarı
 
-[ipinfo.io](https://ipinfo.io) üzerinden ücretsiz bir token alın ve çalıştırmadan önce ortam değişkeni olarak tanımlayın:
+[ipinfo.io](https://ipinfo.io) üzerinden ücretsiz bir token alın. `main.py` içinde `"API-KEY"` yazan yere yazabilir ya da (daha güvenli) ortam değişkeni olarak tanımlayabilirsiniz:
 
 ```bash
 # Linux / macOS
@@ -54,4 +54,4 @@ export IPINFO_TOKEN=token_buraya
 $env:IPINFO_TOKEN="token_buraya"
 ```
 
-Token'ı asla koda yazmayın.
+Gerçek token'ınızı içeren dosyayı GitHub'a yüklemeyin.
