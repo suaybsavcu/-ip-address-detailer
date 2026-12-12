@@ -10,6 +10,15 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 * **Önbellekleme (Caching):** Daha önce sorgulanan IP'leri hafızada tutar.
 * **JSON Çıktısı:** Sonuçları standart JSON formatında verir.
 * **Hızlı Yanıt:** Tekrarlayan isteklerde anında yanıt döner.
+* **Girdi Doğrulama:** Geçersiz IP'ler `400` döner ve dış servise gönderilmez. IPv6 adresleri standart biçime çevrilir (`2001:DB8::0001` ve `2001:db8::1` aynı önbellek kaydını kullanır).
+
+## ⚠️ Hata Kodları
+
+| Kod | Durum |
+|---|---|
+| `400` | Geçersiz IP adresi |
+| `502` | ipinfo.io hata döndürdü (ör. geçersiz token, limit aşımı) |
+| `503` | ipinfo.io'ya ulaşılamadı (ağ hatası / zaman aşımı) |
 
 ## 🛠️ Kurulum
 
@@ -42,6 +51,14 @@ Uygulama çalıştıktan sonra tarayıcınızdan veya Postman gibi bir araçtan 
 **Örnek İstek:**
 Tarayıcınıza şunu yazın:
 `http://127.0.0.1:5000/api/8.8.8.8`
+
+## 🧪 Testler
+
+Testler ipinfo.io'yu taklit eder; ağ bağlantısı veya token gerekmez.
+
+```bash
+python -m pytest -q
+```
 
 ## 🔑 API Anahtarı
 

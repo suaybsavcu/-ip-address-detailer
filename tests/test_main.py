@@ -1,0 +1,76 @@
+"""main.py için birim testleri. Dış servis (ipinfo.io) taklit edilir, ağ gerekmez."""
+import os
+import sys
+
+import pytest
+import requests
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import main  # noqa: E402
+
+
+class FakeResponse:
+    def __init__(self, status_code=200, payload=None):
+        self.status_code = status_code
+        self._payload = payload or {}
+
+    def json(self):
+        return self._payload
+
+
+@pytest.fixture
+def client(monkeypatch):
+    main.cache.clear()
+    calls = []
+
+    def fake_get(url, params=None, timeout=None):
+        calls.append(url)
+        return FakeResponse(200, {"ip": url.rsplit("/", 1)[-1], "country": "TR"})
+
+    monkeypatch.setattr(main.requests, "get", fake_get)
+    with main.app.test_client() as c:
+        c.calls = calls
+        yield c
+
+
+def test_normalize_ip():
+    assert main.normalize_ip("8.8.8.8") == "8.8.8.8"
+    assert main.normalize_ip("2001:DB8::0001") == "2001:db8::1"
+    assert main.normalize_ip("999.1.1.1") is None
+    assert main.normalize_ip("abc") is None
+
+
+def test_invalid_ip_returns_400_without_calling_service(client):
+    resp = client.get("/api/not-an-ip")
+    assert resp.status_code == 400
+    assert client.calls == []
+
+
+def test_second_request_is_served_from_cache(client):
+    first = client.get("/api/8.8.8.8")
+    second = client.get("/api/8.8.8.8")
+    assert first.status_code == second.status_code == 200
+    assert second.get_json()["country"] == "TR"
+    assert len(client.calls) == 1
+
+
+def test_equivalent_ipv6_spellings_share_cache(client):
+    client.get("/api/2001:DB8::0001")
+    client.get("/api/2001:db8::1")
+    assert len(client.calls) == 1
+
+
+def test_upstream_error_returns_502_and_is_not_cached(client, monkeypatch):
+    monkeypatch.setattr(main.requests, "get", lambda *a, **k: FakeResponse(429))
+    resp = client.get("/api/1.1.1.1")
+    assert resp.status_code == 502
+    assert "1.1.1.1" not in main.cache
+
+
+def test_network_failure_returns_503(client, monkeypatch):
+    def boom(*a, **k):
+        raise requests.ConnectionError("down")
+
+    monkeypatch.setattr(main.requests, "get", boom)
+    assert client.get("/api/1.1.1.1").status_code == 503
