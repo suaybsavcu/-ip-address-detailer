@@ -1,11 +1,62 @@
 import ipaddress
 import os
+import time
+from collections import OrderedDict
+from typing import Any, Callable, Optional
 
 import requests
 from flask import Flask, jsonify
 
+
+class TTLCache:
+    """Boyutu sınırlı, süreli (TTL) bellek içi önbellek.
+
+    - Kayıtlar `ttl` saniye sonra geçersiz olur (IP bilgileri zamanla değişebilir).
+    - `max_size` aşılınca en uzun süredir kullanılmayan kayıt (LRU) atılır; böylece
+      çok sayıda farklı IP sorgulansa bile bellek sınırsız büyümez.
+    """
+
+    def __init__(self, max_size: int = 1024, ttl: float = 3600.0,
+                 clock: Callable[[], float] = time.monotonic):
+        if max_size <= 0 or ttl <= 0:
+            raise ValueError("max_size ve ttl pozitif olmalı")
+        self.max_size = max_size
+        self.ttl = ttl
+        self._clock = clock
+        self._data: "OrderedDict[str, tuple[float, Any]]" = OrderedDict()
+
+    def get(self, key: str) -> Optional[Any]:
+        item = self._data.get(key)
+        if item is None:
+            return None
+        expires_at, value = item
+        if self._clock() >= expires_at:
+            del self._data[key]
+            return None
+        self._data.move_to_end(key)
+        return value
+
+    def set(self, key: str, value: Any) -> None:
+        self._data[key] = (self._clock() + self.ttl, value)
+        self._data.move_to_end(key)
+        while len(self._data) > self.max_size:
+            self._data.popitem(last=False)
+
+    def __contains__(self, key: str) -> bool:
+        return self.get(key) is not None
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+    def clear(self) -> None:
+        self._data.clear()
+
+
 app = Flask(__name__)
-cache = {}
+cache = TTLCache(
+    max_size=int(os.environ.get("CACHE_MAX_SIZE", "1024")),
+    ttl=float(os.environ.get("CACHE_TTL_SECONDS", "3600")),
+)
 base_url = "https://api.ipinfo.io/lite/"
 TOKEN = os.environ.get("IPINFO_TOKEN", "API-KEY")  # ipinfo.io token: buraya yaz ya da IPINFO_TOKEN tanımla
 
@@ -28,9 +79,10 @@ def get_ip_api(ip):
         return jsonify({"error": "Geçersiz IP adresi", "ip": ip}), 400
     ip = normalized
 
-    if ip in cache:
+    cached = cache.get(ip)
+    if cached is not None:
         print(f"{ip} için sonuç ÖNBELLEKTEN bulundu!")
-        return jsonify(cache[ip])
+        return jsonify(cached)
     
     print(f"{ip} için YENİ İSTEK yapılıyor...")
     try:
@@ -40,7 +92,7 @@ def get_ip_api(ip):
     if response.status_code != 200:
         return jsonify({"error": "IP bilgisi alınamadı", "status": response.status_code}), 502
     data = response.json()
-    cache[ip] = data
+    cache.set(ip, data)
     return jsonify(data)
 
 

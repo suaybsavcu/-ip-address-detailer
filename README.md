@@ -7,7 +7,7 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 ## 🚀 Özellikler
 
 * **IP Sorgulama:** Herhangi bir IP adresi için lokasyon ve servis sağlayıcı bilgisi.
-* **Önbellekleme (Caching):** Daha önce sorgulanan IP'leri hafızada tutar.
+* **Önbellekleme (Caching):** Daha önce sorgulanan IP'leri hafızada tutar. Önbellek süreli (TTL, varsayılan 1 saat) ve boyutu sınırlıdır (varsayılan 1024 kayıt, en eski kullanılan atılır); `CACHE_TTL_SECONDS` ve `CACHE_MAX_SIZE` ortam değişkenleriyle ayarlanır.
 * **JSON Çıktısı:** Sonuçları standart JSON formatında verir.
 * **Hızlı Yanıt:** Tekrarlayan isteklerde anında yanıt döner.
 * **Girdi Doğrulama:** Geçersiz IP'ler `400` döner ve dış servise gönderilmez. IPv6 adresleri standart biçime çevrilir (`2001:DB8::0001` ve `2001:db8::1` aynı önbellek kaydını kullanır).

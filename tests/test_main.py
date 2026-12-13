@@ -74,3 +74,50 @@ def test_network_failure_returns_503(client, monkeypatch):
 
     monkeypatch.setattr(main.requests, "get", boom)
     assert client.get("/api/1.1.1.1").status_code == 503
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_ttl_cache_expires_entries():
+    clock = FakeClock()
+    c = main.TTLCache(max_size=10, ttl=60, clock=clock)
+    c.set("8.8.8.8", {"country": "US"})
+    clock.now = 59
+    assert c.get("8.8.8.8") == {"country": "US"}
+    clock.now = 60
+    assert c.get("8.8.8.8") is None
+    assert "8.8.8.8" not in c and len(c) == 0
+
+
+def test_ttl_cache_evicts_least_recently_used():
+    c = main.TTLCache(max_size=2, ttl=60, clock=FakeClock())
+    c.set("a", 1)
+    c.set("b", 2)
+    c.get("a")          # "a" yeni kullanıldı, "b" en eski
+    c.set("c", 3)
+    assert "b" not in c
+    assert c.get("a") == 1 and c.get("c") == 3
+
+
+def test_ttl_cache_rejects_invalid_config():
+    with pytest.raises(ValueError):
+        main.TTLCache(max_size=0)
+    with pytest.raises(ValueError):
+        main.TTLCache(ttl=0)
+
+
+def test_expired_entry_triggers_new_upstream_request(client, monkeypatch):
+    clock = FakeClock()
+    monkeypatch.setattr(main, "cache", main.TTLCache(max_size=10, ttl=60, clock=clock))
+    client.get("/api/8.8.8.8")
+    client.get("/api/8.8.8.8")
+    assert len(client.calls) == 1
+    clock.now = 61
+    client.get("/api/8.8.8.8")
+    assert len(client.calls) == 2
