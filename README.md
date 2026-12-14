@@ -10,6 +10,7 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 * **Önbellekleme (Caching):** Daha önce sorgulanan IP'leri hafızada tutar. Önbellek süreli (TTL, varsayılan 1 saat) ve boyutu sınırlıdır (varsayılan 1024 kayıt, en eski kullanılan atılır); `CACHE_TTL_SECONDS` ve `CACHE_MAX_SIZE` ortam değişkenleriyle ayarlanır.
 * **JSON Çıktısı:** Sonuçları standart JSON formatında verir.
 * **Hızlı Yanıt:** Tekrarlayan isteklerde anında yanıt döner.
+* **Kota Koruması:** `192.168.x.x`, `127.0.0.1`, `::1` gibi internette yönlendirilemeyen adresler `422` döner; ipinfo.io kotası boşa harcanmaz.
 * **Girdi Doğrulama:** Geçersiz IP'ler `400` döner ve dış servise gönderilmez. IPv6 adresleri standart biçime çevrilir (`2001:DB8::0001` ve `2001:db8::1` aynı önbellek kaydını kullanır).
 
 ## ⚠️ Hata Kodları
@@ -17,6 +18,7 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 | Kod | Durum |
 |---|---|
 | `400` | Geçersiz IP adresi |
+| `422` | Herkese açık olmayan adres (özel, loopback, link-local, multicast, ayrılmış); dış servise gönderilmez |
 | `502` | ipinfo.io hata döndürdü (ör. geçersiz token, limit aşımı) |
 | `503` | ipinfo.io'ya ulaşılamadı (ağ hatası / zaman aşımı) |
 
@@ -39,7 +41,10 @@ Projeyi bilgisayarınızda çalıştırmak için aşağıdaki adımları izleyin
 3.  **Uygulamayı Çalıştırın:**
     ```bash
     python main.py
+    # Geliştirme sırasında Flask debug modu (sadece yerelde kullanın):
+    FLASK_DEBUG=1 python main.py
     ```
+    Debug modu varsayılan olarak kapalıdır; Werkzeug debugger'ı açık bir sunucu uzaktan kod çalıştırmaya izin verir.
 
 ## 📖 Kullanım
 

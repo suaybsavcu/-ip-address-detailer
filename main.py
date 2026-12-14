@@ -72,12 +72,39 @@ def normalize_ip(raw: str):
         return None
 
 
+def non_public_reason(ip: str) -> Optional[str]:
+    """Adres internette yönlendirilemiyorsa nedenini döndürür, herkese açık adreste None.
+
+    Özel (192.168.x.x), loopback (127.0.0.1), link-local, multicast ve belgeleme
+    aralıkları için ipinfo.io anlamlı konum veremez; bu adresleri dış servise
+    göndermek API kotasını boşa harcar.
+    """
+    addr = ipaddress.ip_address(ip)
+    if addr.is_multicast:  # 224.0.0.0/4 bazı Python sürümlerinde is_global=True döner
+        return "multicast"
+    if addr.is_global:
+        return None
+    for attr, label in (
+        ("is_loopback", "loopback"),
+        ("is_link_local", "link-local"),
+        ("is_unspecified", "belirtilmemiş"),
+        ("is_reserved", "ayrılmış"),
+        ("is_private", "özel"),
+    ):
+        if getattr(addr, attr):
+            return label
+    return "herkese açık olmayan"
+
+
 @app.route("/api/<ip>")
 def get_ip_api(ip):
     normalized = normalize_ip(ip)
     if normalized is None:
         return jsonify({"error": "Geçersiz IP adresi", "ip": ip}), 400
     ip = normalized
+    reason = non_public_reason(ip)
+    if reason is not None:
+        return jsonify({"error": f"Herkese açık olmayan IP adresi ({reason})", "ip": ip}), 422
 
     cached = cache.get(ip)
     if cached is not None:
@@ -97,4 +124,5 @@ def get_ip_api(ip):
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    # Werkzeug debugger uzaktan kod çalıştırmaya izin verir; sadece FLASK_DEBUG=1 ile aç.
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1")

@@ -56,8 +56,8 @@ def test_second_request_is_served_from_cache(client):
 
 
 def test_equivalent_ipv6_spellings_share_cache(client):
-    client.get("/api/2001:DB8::0001")
-    client.get("/api/2001:db8::1")
+    client.get("/api/2606:4700:4700:0000::1111")
+    client.get("/api/2606:4700:4700::1111")
     assert len(client.calls) == 1
 
 
@@ -121,3 +121,23 @@ def test_expired_entry_triggers_new_upstream_request(client, monkeypatch):
     clock.now = 61
     client.get("/api/8.8.8.8")
     assert len(client.calls) == 2
+
+
+@pytest.mark.parametrize("ip,reason", [
+    ("127.0.0.1", "loopback"),
+    ("192.168.1.10", "özel"),
+    ("10.0.0.5", "özel"),
+    ("169.254.1.1", "link-local"),
+    ("224.0.0.1", "multicast"),
+    ("::1", "loopback"),
+])
+def test_non_public_ip_returns_422_without_calling_service(client, ip, reason):
+    resp = client.get(f"/api/{ip}")
+    assert resp.status_code == 422
+    assert reason in resp.get_json()["error"]
+    assert client.calls == []
+
+
+def test_non_public_reason_is_none_for_public_ips():
+    assert main.non_public_reason("8.8.8.8") is None
+    assert main.non_public_reason("2606:4700:4700::1111") is None
