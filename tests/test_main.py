@@ -141,3 +141,29 @@ def test_non_public_ip_returns_422_without_calling_service(client, ip, reason):
 def test_non_public_reason_is_none_for_public_ips():
     assert main.non_public_reason("8.8.8.8") is None
     assert main.non_public_reason("2606:4700:4700::1111") is None
+
+
+def test_cache_stats_count_hits_and_misses():
+    c = main.TTLCache(max_size=4, ttl=10)
+    assert c.stats()["hit_rate"] is None
+    c.get("a")              # miss
+    c.set("a", 1)
+    c.get("a")              # hit
+    c.get("a")              # hit
+    assert "a" in c         # __contains__ istatistiği değiştirmez
+    stats = c.stats()
+    assert (stats["hits"], stats["misses"], stats["size"]) == (2, 1, 1)
+    assert stats["hit_rate"] == pytest.approx(2 / 3, abs=1e-4)
+    c.clear()
+    assert (c.hits, c.misses) == (0, 0)
+
+
+def test_health_endpoint_reports_cache_stats(client):
+    client.get("/api/8.8.8.8")
+    client.get("/api/8.8.8.8")
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["status"] == "ok"
+    assert body["cache"]["hits"] == 1 and body["cache"]["misses"] == 1
+    assert body["cache"]["size"] == 1

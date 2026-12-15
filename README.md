@@ -57,6 +57,13 @@ Uygulama çalıştıktan sonra tarayıcınızdan veya Postman gibi bir araçtan 
 Tarayıcınıza şunu yazın:
 `http://127.0.0.1:5000/api/8.8.8.8`
 
+**Sağlık kontrolü:**
+`GET /health` servisin ayakta olduğunu ve önbellek istatistiklerini döner:
+
+```json
+{"status": "ok", "cache": {"size": 1, "max_size": 1024, "ttl_seconds": 3600.0, "hits": 1, "misses": 1, "hit_rate": 0.5}}
+```
+
 ## 🧪 Testler
 
 Testler ipinfo.io'yu taklit eder; ağ bağlantısı veya token gerekmez.

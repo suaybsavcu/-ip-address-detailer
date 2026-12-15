@@ -24,8 +24,11 @@ class TTLCache:
         self.ttl = ttl
         self._clock = clock
         self._data: "OrderedDict[str, tuple[float, Any]]" = OrderedDict()
+        self.hits = 0
+        self.misses = 0
 
-    def get(self, key: str) -> Optional[Any]:
+    def _lookup(self, key: str) -> Optional[Any]:
+        """Süresi dolmamış kaydı döndürür; istatistikleri değiştirmez."""
         item = self._data.get(key)
         if item is None:
             return None
@@ -36,6 +39,15 @@ class TTLCache:
         self._data.move_to_end(key)
         return value
 
+    def get(self, key: str) -> Optional[Any]:
+        """Kaydı döndürür ve isabet (hit) / ıska (miss) sayacını günceller."""
+        value = self._lookup(key)
+        if value is None:
+            self.misses += 1
+        else:
+            self.hits += 1
+        return value
+
     def set(self, key: str, value: Any) -> None:
         self._data[key] = (self._clock() + self.ttl, value)
         self._data.move_to_end(key)
@@ -43,13 +55,27 @@ class TTLCache:
             self._data.popitem(last=False)
 
     def __contains__(self, key: str) -> bool:
-        return self.get(key) is not None
+        return self._lookup(key) is not None
 
     def __len__(self) -> int:
         return len(self._data)
 
     def clear(self) -> None:
         self._data.clear()
+        self.hits = 0
+        self.misses = 0
+
+    def stats(self) -> dict:
+        """Önbellek durumu: boyut, sınırlar, hit/miss sayıları ve isabet oranı."""
+        lookups = self.hits + self.misses
+        return {
+            "size": len(self._data),
+            "max_size": self.max_size,
+            "ttl_seconds": self.ttl,
+            "hits": self.hits,
+            "misses": self.misses,
+            "hit_rate": round(self.hits / lookups, 4) if lookups else None,
+        }
 
 
 app = Flask(__name__)
@@ -94,6 +120,12 @@ def non_public_reason(ip: str) -> Optional[str]:
         if getattr(addr, attr):
             return label
     return "herkese açık olmayan"
+
+
+@app.route("/health")
+def health():
+    """Servis ayakta mı ve önbellek ne kadar işe yarıyor? (izleme / load balancer için)"""
+    return jsonify({"status": "ok", "cache": cache.stats()})
 
 
 @app.route("/api/<ip>")
