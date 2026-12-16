@@ -5,7 +5,7 @@ from collections import OrderedDict
 from typing import Any, Callable, Optional
 
 import requests
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 
 
 class TTLCache:
@@ -128,31 +128,68 @@ def health():
     return jsonify({"status": "ok", "cache": cache.stats()})
 
 
-@app.route("/api/<ip>")
-def get_ip_api(ip):
-    normalized = normalize_ip(ip)
-    if normalized is None:
-        return jsonify({"error": "Geçersiz IP adresi", "ip": ip}), 400
-    ip = normalized
+MAX_BATCH_SIZE = int(os.environ.get("MAX_BATCH_SIZE", "50"))
+
+
+def lookup_ip(raw_ip: str) -> tuple[dict, int]:
+    """Tek bir IP için (gövde, HTTP durum kodu) döndürür.
+
+    Doğrulama, herkese açık olmayan adres kontrolü, önbellek ve ipinfo.io çağrısı
+    burada; hem `/api/<ip>` hem `/api/batch` aynı akışı kullanır.
+    """
+    ip = normalize_ip(raw_ip)
+    if ip is None:
+        return {"error": "Geçersiz IP adresi", "ip": raw_ip}, 400
     reason = non_public_reason(ip)
     if reason is not None:
-        return jsonify({"error": f"Herkese açık olmayan IP adresi ({reason})", "ip": ip}), 422
+        return {"error": f"Herkese açık olmayan IP adresi ({reason})", "ip": ip}, 422
 
     cached = cache.get(ip)
     if cached is not None:
         print(f"{ip} için sonuç ÖNBELLEKTEN bulundu!")
-        return jsonify(cached)
-    
+        return cached, 200
+
     print(f"{ip} için YENİ İSTEK yapılıyor...")
     try:
         response = requests.get(base_url + ip, params={"token": TOKEN}, timeout=10)
     except requests.RequestException:
-        return jsonify({"error": "IP servisine ulaşılamadı"}), 503
+        return {"error": "IP servisine ulaşılamadı"}, 503
     if response.status_code != 200:
-        return jsonify({"error": "IP bilgisi alınamadı", "status": response.status_code}), 502
+        return {"error": "IP bilgisi alınamadı", "status": response.status_code}, 502
     data = response.json()
     cache.set(ip, data)
-    return jsonify(data)
+    return data, 200
+
+
+@app.route("/api/<ip>")
+def get_ip_api(ip):
+    body, status = lookup_ip(ip)
+    return jsonify(body), status
+
+
+@app.route("/api/batch", methods=["POST"])
+def batch_lookup():
+    """Birden fazla IP'yi tek istekte sorgular: gövde `{"ips": ["8.8.8.8", ...]}`.
+
+    Her IP için ayrı sonuç ve durum kodu döner; bir IP'nin hatası diğerlerini
+    etkilemez. Aynı adresin tekrarları (farklı yazımlar dahil) servise bir kez gider.
+    """
+    payload = request.get_json(silent=True)
+    ips = payload.get("ips") if isinstance(payload, dict) else None
+    if not isinstance(ips, list) or not all(isinstance(x, str) for x in ips):
+        return jsonify({"error": 'Gövde {"ips": ["<ip>", ...]} biçiminde olmalı'}), 400
+    if not ips:
+        return jsonify({"error": "En az bir IP gönderin"}), 400
+    if len(ips) > MAX_BATCH_SIZE:
+        return jsonify({"error": f"En fazla {MAX_BATCH_SIZE} IP gönderilebilir", "count": len(ips)}), 413
+
+    results = []
+    for raw in ips:
+        body, status = lookup_ip(raw)
+        results.append({"query": raw, "status": status, "data": body if status == 200 else None,
+                        "error": body.get("error") if status != 200 else None})
+    ok = sum(1 for r in results if r["status"] == 200)
+    return jsonify({"count": len(results), "ok": ok, "failed": len(results) - ok, "results": results})
 
 
 if __name__ == "__main__":

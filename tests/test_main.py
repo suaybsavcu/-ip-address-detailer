@@ -167,3 +167,35 @@ def test_health_endpoint_reports_cache_stats(client):
     assert body["status"] == "ok"
     assert body["cache"]["hits"] == 1 and body["cache"]["misses"] == 1
     assert body["cache"]["size"] == 1
+
+
+def test_batch_returns_per_ip_results(client):
+    resp = client.post("/api/batch", json={"ips": ["8.8.8.8", "not-an-ip", "192.168.1.1"]})
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert (body["count"], body["ok"], body["failed"]) == (3, 1, 2)
+    statuses = [r["status"] for r in body["results"]]
+    assert statuses == [200, 400, 422]
+    assert body["results"][0]["data"]["country"] == "TR"
+    assert body["results"][1]["data"] is None and body["results"][1]["error"]
+    assert client.calls == ["https://api.ipinfo.io/lite/8.8.8.8"]
+
+
+def test_batch_deduplicates_through_cache(client):
+    resp = client.post("/api/batch", json={"ips": ["2606:4700:4700::1111", "2606:4700:4700:0000::1111"]})
+    assert resp.get_json()["ok"] == 2
+    assert len(client.calls) == 1
+
+
+@pytest.mark.parametrize("payload", [None, {}, {"ips": "8.8.8.8"}, {"ips": [1, 2]}, {"ips": []}])
+def test_batch_rejects_bad_body(client, payload):
+    resp = client.post("/api/batch", json=payload) if payload is not None else client.post("/api/batch")
+    assert resp.status_code == 400
+    assert client.calls == []
+
+
+def test_batch_size_limit(client, monkeypatch):
+    monkeypatch.setattr(main, "MAX_BATCH_SIZE", 2)
+    resp = client.post("/api/batch", json={"ips": ["8.8.8.8", "1.1.1.1", "9.9.9.9"]})
+    assert resp.status_code == 413
+    assert client.calls == []

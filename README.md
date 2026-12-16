@@ -9,6 +9,7 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 * **IP Sorgulama:** Herhangi bir IP adresi için lokasyon ve servis sağlayıcı bilgisi.
 * **Önbellekleme (Caching):** Daha önce sorgulanan IP'leri hafızada tutar. Önbellek süreli (TTL, varsayılan 1 saat) ve boyutu sınırlıdır (varsayılan 1024 kayıt, en eski kullanılan atılır); `CACHE_TTL_SECONDS` ve `CACHE_MAX_SIZE` ortam değişkenleriyle ayarlanır.
 * **JSON Çıktısı:** Sonuçları standart JSON formatında verir.
+* **Toplu Sorgu:** `POST /api/batch` ile tek istekte birden fazla IP.
 * **Hızlı Yanıt:** Tekrarlayan isteklerde anında yanıt döner.
 * **Kota Koruması:** `192.168.x.x`, `127.0.0.1`, `::1` gibi internette yönlendirilemeyen adresler `422` döner; ipinfo.io kotası boşa harcanmaz.
 * **Girdi Doğrulama:** Geçersiz IP'ler `400` döner ve dış servise gönderilmez. IPv6 adresleri standart biçime çevrilir (`2001:DB8::0001` ve `2001:db8::1` aynı önbellek kaydını kullanır).
@@ -62,6 +63,21 @@ Tarayıcınıza şunu yazın:
 
 ```json
 {"status": "ok", "cache": {"size": 1, "max_size": 1024, "ttl_seconds": 3600.0, "hits": 1, "misses": 1, "hit_rate": 0.5}}
+```
+
+**Toplu sorgu:**
+`POST /api/batch` tek istekte birden fazla IP sorgular (varsayılan en fazla 50, `MAX_BATCH_SIZE` ile ayarlanır; fazlası `413`). Her IP'nin kendi durum kodu vardır, biri hatalıysa diğerleri yine döner; tekrarlanan adresler önbellek sayesinde servise bir kez gider.
+
+```bash
+curl -X POST http://127.0.0.1:5000/api/batch \
+     -H "Content-Type: application/json" \
+     -d '{"ips": ["8.8.8.8", "192.168.1.1"]}'
+```
+
+```json
+{"count": 2, "ok": 1, "failed": 1,
+ "results": [{"query": "8.8.8.8", "status": 200, "data": {"ip": "8.8.8.8", "...": "..."}, "error": null},
+             {"query": "192.168.1.1", "status": 422, "data": null, "error": "Herkese açık olmayan IP adresi (özel)"}]}
 ```
 
 ## 🧪 Testler
