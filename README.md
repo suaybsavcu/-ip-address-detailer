@@ -21,7 +21,7 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 | `400` | Geçersiz IP adresi |
 | `422` | Herkese açık olmayan adres (özel, loopback, link-local, multicast, ayrılmış); dış servise gönderilmez |
 | `502` | ipinfo.io hata döndürdü (ör. geçersiz token, limit aşımı) |
-| `503` | ipinfo.io'ya ulaşılamadı (ağ hatası / zaman aşımı) |
+| `503` | ipinfo.io'ya ulaşılamadı (ağ hatası / zaman aşımı) ya da `IPINFO_TOKEN` tanımlı değil |
 
 ## 🛠️ Kurulum
 
@@ -62,7 +62,7 @@ Tarayıcınıza şunu yazın:
 `GET /health` servisin ayakta olduğunu ve önbellek istatistiklerini döner:
 
 ```json
-{"status": "ok", "cache": {"size": 1, "max_size": 1024, "ttl_seconds": 3600.0, "hits": 1, "misses": 1, "hit_rate": 0.5}}
+{"status": "ok", "token_configured": true, "cache": {"size": 1, "max_size": 1024, "ttl_seconds": 3600.0, "hits": 1, "misses": 1, "hit_rate": 0.5}}
 ```
 
 **Toplu sorgu:**
@@ -90,7 +90,7 @@ python -m pytest -q
 
 ## 🔑 API Anahtarı
 
-[ipinfo.io](https://ipinfo.io) üzerinden ücretsiz bir token alın. `main.py` içinde `"API-KEY"` yazan yere yazabilir ya da (daha güvenli) ortam değişkeni olarak tanımlayabilirsiniz:
+[ipinfo.io](https://ipinfo.io) üzerinden ücretsiz bir token alın ve `IPINFO_TOKEN` ortam değişkeni olarak tanımlayın (token koda yazılmaz):
 
 ```bash
 # Linux / macOS
@@ -99,4 +99,4 @@ export IPINFO_TOKEN=token_buraya
 $env:IPINFO_TOKEN="token_buraya"
 ```
 
-Gerçek token'ınızı içeren dosyayı GitHub'a yüklemeyin.
+Token tanımlı değilse servis ipinfo.io'ya istek atmaz, `503` ve `"IPINFO_TOKEN ortam değişkeni tanımlı değil"` döner (önbellekteki sonuçlar yine döner). `GET /health` çıktısındaki `token_configured` alanı token'ın tanımlı olup olmadığını gösterir.

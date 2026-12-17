@@ -84,7 +84,8 @@ cache = TTLCache(
     ttl=float(os.environ.get("CACHE_TTL_SECONDS", "3600")),
 )
 base_url = "https://api.ipinfo.io/lite/"
-TOKEN = os.environ.get("IPINFO_TOKEN", "API-KEY")  # ipinfo.io token: buraya yaz ya da IPINFO_TOKEN tanımla
+# ipinfo.io token'ı yalnızca ortam değişkeninden okunur; koda yazılmaz.
+TOKEN: Optional[str] = os.environ.get("IPINFO_TOKEN") or None
 
 def normalize_ip(raw: str):
     """Geçerli bir IPv4/IPv6 adresini standart biçimde döndürür, geçersizse None.
@@ -125,7 +126,7 @@ def non_public_reason(ip: str) -> Optional[str]:
 @app.route("/health")
 def health():
     """Servis ayakta mı ve önbellek ne kadar işe yarıyor? (izleme / load balancer için)"""
-    return jsonify({"status": "ok", "cache": cache.stats()})
+    return jsonify({"status": "ok", "token_configured": TOKEN is not None, "cache": cache.stats()})
 
 
 MAX_BATCH_SIZE = int(os.environ.get("MAX_BATCH_SIZE", "50"))
@@ -148,6 +149,10 @@ def lookup_ip(raw_ip: str) -> tuple[dict, int]:
     if cached is not None:
         print(f"{ip} için sonuç ÖNBELLEKTEN bulundu!")
         return cached, 200
+
+    if TOKEN is None:
+        # Token'sız istek ipinfo.io'da reddedilir; servise gitmeden nedeni açıkça söyle.
+        return {"error": "IPINFO_TOKEN ortam değişkeni tanımlı değil"}, 503
 
     print(f"{ip} için YENİ İSTEK yapılıyor...")
     try:

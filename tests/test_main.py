@@ -29,6 +29,7 @@ def client(monkeypatch):
         return FakeResponse(200, {"ip": url.rsplit("/", 1)[-1], "country": "TR"})
 
     monkeypatch.setattr(main.requests, "get", fake_get)
+    monkeypatch.setattr(main, "TOKEN", "test-token")
     with main.app.test_client() as c:
         c.calls = calls
         yield c
@@ -199,3 +200,25 @@ def test_batch_size_limit(client, monkeypatch):
     resp = client.post("/api/batch", json={"ips": ["8.8.8.8", "1.1.1.1", "9.9.9.9"]})
     assert resp.status_code == 413
     assert client.calls == []
+
+
+def test_missing_token_returns_503_without_calling_service(client, monkeypatch):
+    monkeypatch.setattr(main, "TOKEN", None)
+    r = client.get("/api/8.8.8.8")
+    assert r.status_code == 503
+    assert "IPINFO_TOKEN" in r.get_json()["error"]
+    assert client.calls == []
+    assert "8.8.8.8" not in main.cache
+
+
+def test_cached_result_is_served_even_without_token(client, monkeypatch):
+    assert client.get("/api/8.8.8.8").status_code == 200
+    monkeypatch.setattr(main, "TOKEN", None)
+    assert client.get("/api/8.8.8.8").status_code == 200
+    assert len(client.calls) == 1
+
+
+def test_health_reports_whether_token_is_configured(client, monkeypatch):
+    assert client.get("/health").get_json()["token_configured"] is True
+    monkeypatch.setattr(main, "TOKEN", None)
+    assert client.get("/health").get_json()["token_configured"] is False
