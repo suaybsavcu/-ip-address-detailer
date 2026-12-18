@@ -160,16 +160,41 @@ def lookup_ip(raw_ip: str) -> tuple[dict, int]:
     except requests.RequestException:
         return {"error": "IP servisine ulaşılamadı"}, 503
     if response.status_code != 200:
-        return {"error": "IP bilgisi alınamadı", "status": response.status_code}, 502
-    data = response.json()
+        return upstream_error(response)
+    try:
+        data = response.json()
+    except ValueError:
+        return {"error": "IP servisi geçersiz yanıt döndürdü"}, 502
     cache.set(ip, data)
     return data, 200
+
+
+def upstream_error(response) -> tuple[dict, int]:
+    """ipinfo.io hata yanıtını istemci için anlamlı bir (gövde, durum kodu) çiftine çevirir.
+
+    - 429: limit aşımı istemciye 429 olarak iletilir; `Retry-After` varsa `retry_after` eklenir.
+    - 401/403: token geçersiz ya da yetkisiz; sunucu yapılandırma sorunu olduğu için 503.
+    - Diğerleri: 502 (upstream hatası).
+    """
+    status = response.status_code
+    if status == 429:
+        body = {"error": "ipinfo.io istek limiti aşıldı, daha sonra tekrar deneyin"}
+        retry_after = (getattr(response, "headers", None) or {}).get("Retry-After")
+        if retry_after:
+            body["retry_after"] = retry_after
+        return body, 429
+    if status in (401, 403):
+        return {"error": "ipinfo.io token'ı geçersiz ya da yetkisiz"}, 503
+    return {"error": "IP bilgisi alınamadı", "status": status}, 502
 
 
 @app.route("/api/<ip>")
 def get_ip_api(ip):
     body, status = lookup_ip(ip)
-    return jsonify(body), status
+    resp = jsonify(body)
+    if status == 429 and "retry_after" in body:
+        resp.headers["Retry-After"] = body["retry_after"]
+    return resp, status
 
 
 @app.route("/api/batch", methods=["POST"])

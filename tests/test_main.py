@@ -11,11 +11,14 @@ import main  # noqa: E402
 
 
 class FakeResponse:
-    def __init__(self, status_code=200, payload=None):
+    def __init__(self, status_code=200, payload=None, headers=None):
         self.status_code = status_code
         self._payload = payload or {}
+        self.headers = headers or {}
 
     def json(self):
+        if isinstance(self._payload, Exception):
+            raise self._payload
         return self._payload
 
 
@@ -63,7 +66,7 @@ def test_equivalent_ipv6_spellings_share_cache(client):
 
 
 def test_upstream_error_returns_502_and_is_not_cached(client, monkeypatch):
-    monkeypatch.setattr(main.requests, "get", lambda *a, **k: FakeResponse(429))
+    monkeypatch.setattr(main.requests, "get", lambda *a, **k: FakeResponse(500))
     resp = client.get("/api/1.1.1.1")
     assert resp.status_code == 502
     assert "1.1.1.1" not in main.cache
@@ -222,3 +225,28 @@ def test_health_reports_whether_token_is_configured(client, monkeypatch):
     assert client.get("/health").get_json()["token_configured"] is True
     monkeypatch.setattr(main, "TOKEN", None)
     assert client.get("/health").get_json()["token_configured"] is False
+
+
+def test_upstream_rate_limit_returns_429_with_retry_after(client, monkeypatch):
+    monkeypatch.setattr(main.requests, "get",
+                        lambda *a, **k: FakeResponse(429, headers={"Retry-After": "30"}))
+    resp = client.get("/api/1.1.1.1")
+    assert resp.status_code == 429
+    assert resp.headers["Retry-After"] == "30"
+    assert resp.get_json()["retry_after"] == "30"
+    assert "1.1.1.1" not in main.cache
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_invalid_token_returns_503(client, monkeypatch, code):
+    monkeypatch.setattr(main.requests, "get", lambda *a, **k: FakeResponse(code))
+    resp = client.get("/api/1.1.1.1")
+    assert resp.status_code == 503
+    assert "token" in resp.get_json()["error"]
+
+
+def test_non_json_upstream_body_returns_502(client, monkeypatch):
+    monkeypatch.setattr(main.requests, "get", lambda *a, **k: FakeResponse(200, ValueError("not json")))
+    resp = client.get("/api/1.1.1.1")
+    assert resp.status_code == 502
+    assert "1.1.1.1" not in main.cache

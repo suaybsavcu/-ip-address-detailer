@@ -20,8 +20,9 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 |---|---|
 | `400` | Geçersiz IP adresi |
 | `422` | Herkese açık olmayan adres (özel, loopback, link-local, multicast, ayrılmış); dış servise gönderilmez |
-| `502` | ipinfo.io hata döndürdü (ör. geçersiz token, limit aşımı) |
-| `503` | ipinfo.io'ya ulaşılamadı (ağ hatası / zaman aşımı) ya da `IPINFO_TOKEN` tanımlı değil |
+| `429` | ipinfo.io istek limiti aşıldı; ipinfo `Retry-After` gönderdiyse aynı başlık iletilir |
+| `502` | ipinfo.io beklenmeyen bir hata ya da geçersiz (JSON olmayan) yanıt döndürdü |
+| `503` | ipinfo.io'ya ulaşılamadı (ağ hatası / zaman aşımı), `IPINFO_TOKEN` tanımlı değil ya da token geçersiz (401/403) |
 
 ## 🛠️ Kurulum
 
