@@ -1,4 +1,5 @@
 import ipaddress
+import logging
 import os
 import time
 from collections import OrderedDict
@@ -78,6 +79,12 @@ class TTLCache:
         }
 
 
+logging.basicConfig(
+    level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("ip_detailer")
+
 app = Flask(__name__)
 cache = TTLCache(
     max_size=int(os.environ.get("CACHE_MAX_SIZE", "1024")),
@@ -147,24 +154,32 @@ def lookup_ip(raw_ip: str) -> tuple[dict, int]:
 
     cached = cache.get(ip)
     if cached is not None:
-        print(f"{ip} için sonuç ÖNBELLEKTEN bulundu!")
+        logger.debug("cache hit ip=%s", ip)
         return cached, 200
 
     if TOKEN is None:
         # Token'sız istek ipinfo.io'da reddedilir; servise gitmeden nedeni açıkça söyle.
         return {"error": "IPINFO_TOKEN ortam değişkeni tanımlı değil"}, 503
 
-    print(f"{ip} için YENİ İSTEK yapılıyor...")
+    logger.info("cache miss ip=%s, querying ipinfo.io", ip)
+    started = time.monotonic()
     try:
         response = requests.get(base_url + ip, params={"token": TOKEN}, timeout=10)
-    except requests.RequestException:
+    except requests.RequestException as exc:
+        # Token URL parametresinde olduğu için istisna metni loglanmaz, sadece türü.
+        logger.warning("ipinfo.io unreachable ip=%s error=%s", ip, type(exc).__name__)
         return {"error": "IP servisine ulaşılamadı"}, 503
+    elapsed_ms = (time.monotonic() - started) * 1000
     if response.status_code != 200:
+        logger.warning("ipinfo.io error ip=%s status=%s latency_ms=%.0f",
+                       ip, response.status_code, elapsed_ms)
         return upstream_error(response)
     try:
         data = response.json()
     except ValueError:
+        logger.warning("ipinfo.io returned non-JSON body ip=%s", ip)
         return {"error": "IP servisi geçersiz yanıt döndürdü"}, 502
+    logger.info("ipinfo.io ok ip=%s latency_ms=%.0f", ip, elapsed_ms)
     cache.set(ip, data)
     return data, 200
 

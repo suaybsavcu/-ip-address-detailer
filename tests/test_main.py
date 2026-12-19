@@ -250,3 +250,32 @@ def test_non_json_upstream_body_returns_502(client, monkeypatch):
     resp = client.get("/api/1.1.1.1")
     assert resp.status_code == 502
     assert "1.1.1.1" not in main.cache
+
+
+def test_upstream_calls_are_logged_without_token(client, caplog):
+    caplog.set_level("DEBUG", logger="ip_detailer")
+    client.get("/api/8.8.8.8")
+    client.get("/api/8.8.8.8")
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("cache miss ip=8.8.8.8" in m for m in messages)
+    assert any("ipinfo.io ok ip=8.8.8.8" in m for m in messages)
+    assert any("cache hit ip=8.8.8.8" in m for m in messages)
+    assert not any("test-token" in m for m in messages)
+
+
+def test_network_failure_log_does_not_leak_token(client, monkeypatch, caplog):
+    def boom(url, params=None, timeout=None):
+        raise requests.ConnectionError(f"failed {url}?token={params['token']}")
+
+    monkeypatch.setattr(main.requests, "get", boom)
+    caplog.set_level("WARNING", logger="ip_detailer")
+    assert client.get("/api/1.1.1.1").status_code == 503
+    messages = " ".join(r.getMessage() for r in caplog.records)
+    assert "ConnectionError" in messages and "test-token" not in messages
+
+
+def test_upstream_error_is_logged_with_status(client, monkeypatch, caplog):
+    monkeypatch.setattr(main.requests, "get", lambda *a, **k: FakeResponse(500))
+    caplog.set_level("WARNING", logger="ip_detailer")
+    client.get("/api/1.1.1.1")
+    assert any("status=500" in r.getMessage() for r in caplog.records)
