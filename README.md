@@ -12,7 +12,7 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 * **Toplu Sorgu:** `POST /api/batch` ile tek istekte birden fazla IP.
 * **Hızlı Yanıt:** Tekrarlayan isteklerde anında yanıt döner.
 * **Kota Koruması:** `192.168.x.x`, `127.0.0.1`, `::1` gibi internette yönlendirilemeyen adresler `422` döner; ipinfo.io kotası boşa harcanmaz.
-* **Loglama:** Önbellek isabet/ıskaları ve ipinfo.io çağrıları (durum kodu, gecikme ms) `logging` ile yazılır; seviye `LOG_LEVEL` ortam değişkeniyle seçilir (varsayılan `INFO`, önbellek isabetleri `DEBUG`). Token loglara yazılmaz.
+* **Loglama:** Önbellek isabet/ıskaları ve ipinfo.io çağrıları (durum kodu, gecikme ms) `logging` ile yazılır; seviye `LOG_LEVEL` ortam değişkeniyle seçilir (varsayılan `INFO`, önbellek isabetleri `DEBUG`). Token loglara yazılmaz; ipinfo.io'ya URL parametresi olarak değil `Authorization: Bearer` başlığıyla gönderilir.
 * **Girdi Doğrulama:** Geçersiz IP'ler `400` döner ve dış servise gönderilmez. IPv6 adresleri standart biçime çevrilir (`2001:DB8::0001` ve `2001:db8::1` aynı önbellek kaydını kullanır).
 
 ## ⚠️ Hata Kodları

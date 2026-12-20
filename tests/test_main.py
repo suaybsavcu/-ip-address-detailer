@@ -26,15 +26,18 @@ class FakeResponse:
 def client(monkeypatch):
     main.cache.clear()
     calls = []
+    sent = []
 
-    def fake_get(url, params=None, timeout=None):
+    def fake_get(url, params=None, headers=None, timeout=None):
         calls.append(url)
+        sent.append({"url": url, "params": params, "headers": headers})
         return FakeResponse(200, {"ip": url.rsplit("/", 1)[-1], "country": "TR"})
 
     monkeypatch.setattr(main.requests, "get", fake_get)
     monkeypatch.setattr(main, "TOKEN", "test-token")
     with main.app.test_client() as c:
         c.calls = calls
+        c.requests = sent
         yield c
 
 
@@ -264,8 +267,8 @@ def test_upstream_calls_are_logged_without_token(client, caplog):
 
 
 def test_network_failure_log_does_not_leak_token(client, monkeypatch, caplog):
-    def boom(url, params=None, timeout=None):
-        raise requests.ConnectionError(f"failed {url}?token={params['token']}")
+    def boom(url, params=None, headers=None, timeout=None):
+        raise requests.ConnectionError(f"failed {url} auth={headers['Authorization']}")
 
     monkeypatch.setattr(main.requests, "get", boom)
     caplog.set_level("WARNING", logger="ip_detailer")
@@ -279,3 +282,11 @@ def test_upstream_error_is_logged_with_status(client, monkeypatch, caplog):
     caplog.set_level("WARNING", logger="ip_detailer")
     client.get("/api/1.1.1.1")
     assert any("status=500" in r.getMessage() for r in caplog.records)
+
+
+def test_token_is_sent_in_authorization_header_not_url(client):
+    assert client.get("/api/8.8.8.8").status_code == 200
+    (req,) = client.requests
+    assert req["headers"]["Authorization"] == "Bearer test-token"
+    assert "test-token" not in req["url"]
+    assert not req["params"]

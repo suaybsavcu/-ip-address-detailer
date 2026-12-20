@@ -136,6 +136,11 @@ def health():
     return jsonify({"status": "ok", "token_configured": TOKEN is not None, "cache": cache.stats()})
 
 
+def auth_headers(token: str) -> dict[str, str]:
+    """ipinfo.io isteği için başlıklar: token Bearer olarak gönderilir, JSON istenir."""
+    return {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+
+
 MAX_BATCH_SIZE = int(os.environ.get("MAX_BATCH_SIZE", "50"))
 
 
@@ -164,9 +169,11 @@ def lookup_ip(raw_ip: str) -> tuple[dict, int]:
     logger.info("cache miss ip=%s, querying ipinfo.io", ip)
     started = time.monotonic()
     try:
-        response = requests.get(base_url + ip, params={"token": TOKEN}, timeout=10)
+        # Token URL'ye (?token=...) değil Authorization başlığına konur; böylece
+        # istisna mesajlarına, proxy/erişim loglarına ve yönlendirmelere sızmaz.
+        response = requests.get(base_url + ip, headers=auth_headers(TOKEN), timeout=10)
     except requests.RequestException as exc:
-        # Token URL parametresinde olduğu için istisna metni loglanmaz, sadece türü.
+        # Savunma amaçlı: istisna metni yine de loglanmaz, sadece türü.
         logger.warning("ipinfo.io unreachable ip=%s error=%s", ip, type(exc).__name__)
         return {"error": "IP servisine ulaşılamadı"}, 503
     elapsed_ms = (time.monotonic() - started) * 1000
