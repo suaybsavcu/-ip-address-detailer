@@ -290,3 +290,48 @@ def test_token_is_sent_in_authorization_header_not_url(client):
     assert req["headers"]["Authorization"] == "Bearer test-token"
     assert "test-token" not in req["url"]
     assert not req["params"]
+
+
+def _failing_get(status=None, exc=None):
+    calls = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        calls.append(url)
+        if exc is not None:
+            raise exc
+        return FakeResponse(status, {})
+
+    return fake_get, calls
+
+
+@pytest.mark.parametrize("status,exc,expected", [
+    (429, None, 429),
+    (401, None, 503),
+    (None, requests.ConnectionError("down"), 503),
+])
+def test_batch_stops_calling_upstream_after_unavailable(client, monkeypatch, status, exc, expected):
+    fake_get, calls = _failing_get(status, exc)
+    monkeypatch.setattr(main.requests, "get", fake_get)
+    resp = client.post("/api/batch", json={"ips": ["8.8.8.8", "1.1.1.1", "9.9.9.9"]})
+    body = resp.get_json()
+    assert len(calls) == 1
+    assert [r["status"] for r in body["results"]] == [expected] * 3
+    assert body["upstream_skipped"] == 2
+    assert body["failed"] == 3
+
+
+def test_batch_still_serves_cached_and_invalid_after_upstream_failure(client, monkeypatch):
+    client.get("/api/1.1.1.1")  # önbelleğe al
+    fake_get, calls = _failing_get(429)
+    monkeypatch.setattr(main.requests, "get", fake_get)
+    resp = client.post("/api/batch", json={"ips": ["8.8.8.8", "1.1.1.1", "bad", "9.9.9.9"]})
+    body = resp.get_json()
+    assert [r["status"] for r in body["results"]] == [429, 200, 400, 429]
+    assert len(calls) == 1
+    assert body["upstream_skipped"] == 1
+
+
+def test_batch_reports_zero_skipped_when_upstream_healthy(client):
+    resp = client.post("/api/batch", json={"ips": ["8.8.8.8", "1.1.1.1"]})
+    assert resp.get_json()["upstream_skipped"] == 0
+    assert len(client.calls) == 2

@@ -144,11 +144,21 @@ def auth_headers(token: str) -> dict[str, str]:
 MAX_BATCH_SIZE = int(os.environ.get("MAX_BATCH_SIZE", "50"))
 
 
-def lookup_ip(raw_ip: str) -> tuple[dict, int]:
+# Bu durum kodları servisin şu an hiçbir IP için yanıt vermeyeceğini gösterir
+# (limit aşımı, ağ hatası/zaman aşımı, eksik ya da geçersiz token).
+UPSTREAM_UNAVAILABLE_STATUSES = (429, 503)
+
+
+def lookup_ip(raw_ip: str,
+              upstream_failure: Optional[tuple[dict, int]] = None) -> tuple[dict, int]:
     """Tek bir IP için (gövde, HTTP durum kodu) döndürür.
 
     Doğrulama, herkese açık olmayan adres kontrolü, önbellek ve ipinfo.io çağrısı
     burada; hem `/api/<ip>` hem `/api/batch` aynı akışı kullanır.
+
+    `upstream_failure` verilirse önbellekte olmayan adresler için ipinfo.io'ya
+    gidilmez, bu (gövde, durum kodu) döndürülür. Toplu sorguda servis bir kez
+    429/503 verdiğinde kalan IP'ler için kota ve zaman aşımı harcanmasını önler.
     """
     ip = normalize_ip(raw_ip)
     if ip is None:
@@ -161,6 +171,9 @@ def lookup_ip(raw_ip: str) -> tuple[dict, int]:
     if cached is not None:
         logger.debug("cache hit ip=%s", ip)
         return cached, 200
+
+    if upstream_failure is not None:
+        return upstream_failure
 
     if TOKEN is None:
         # Token'sız istek ipinfo.io'da reddedilir; servise gitmeden nedeni açıkça söyle.
@@ -225,6 +238,9 @@ def batch_lookup():
 
     Her IP için ayrı sonuç ve durum kodu döner; bir IP'nin hatası diğerlerini
     etkilemez. Aynı adresin tekrarları (farklı yazımlar dahil) servise bir kez gider.
+    ipinfo.io 429 ya da 503 döndürürse (limit, ağ hatası, token sorunu) kalan
+    önbellek dışı IP'ler için servise tekrar gidilmez; aynı hata döner ve
+    `upstream_skipped` alanında bu IP'lerin sayısı raporlanır.
     """
     payload = request.get_json(silent=True)
     ips = payload.get("ips") if isinstance(payload, dict) else None
@@ -236,12 +252,21 @@ def batch_lookup():
         return jsonify({"error": f"En fazla {MAX_BATCH_SIZE} IP gönderilebilir", "count": len(ips)}), 413
 
     results = []
+    upstream_failure: Optional[tuple[dict, int]] = None
+    skipped = 0
     for raw in ips:
-        body, status = lookup_ip(raw)
+        body, status = lookup_ip(raw, upstream_failure)
+        if upstream_failure is not None and body is upstream_failure[0]:
+            skipped += 1
+        elif status in UPSTREAM_UNAVAILABLE_STATUSES:
+            upstream_failure = (body, status)
+            logger.warning("batch: ipinfo.io unavailable (status=%s), skipping remaining uncached IPs",
+                           status)
         results.append({"query": raw, "status": status, "data": body if status == 200 else None,
                         "error": body.get("error") if status != 200 else None})
     ok = sum(1 for r in results if r["status"] == 200)
-    return jsonify({"count": len(results), "ok": ok, "failed": len(results) - ok, "results": results})
+    return jsonify({"count": len(results), "ok": ok, "failed": len(results) - ok,
+                    "upstream_skipped": skipped, "results": results})
 
 
 if __name__ == "__main__":

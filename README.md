@@ -70,7 +70,7 @@ Tarayıcınıza şunu yazın:
 ```
 
 **Toplu sorgu:**
-`POST /api/batch` tek istekte birden fazla IP sorgular (varsayılan en fazla 50, `MAX_BATCH_SIZE` ile ayarlanır; fazlası `413`). Her IP'nin kendi durum kodu vardır, biri hatalıysa diğerleri yine döner; tekrarlanan adresler önbellek sayesinde servise bir kez gider.
+`POST /api/batch` tek istekte birden fazla IP sorgular (varsayılan en fazla 50, `MAX_BATCH_SIZE` ile ayarlanır; fazlası `413`). Her IP'nin kendi durum kodu vardır, biri hatalıysa diğerleri yine döner; tekrarlanan adresler önbellek sayesinde servise bir kez gider. ipinfo.io bir kez `429` ya da `503` döndürürse (limit aşımı, ağ hatası/zaman aşımı, token sorunu) kalan önbellek dışı IP'ler için servise tekrar gidilmez; aynı hata döner ve atlanan IP sayısı `upstream_skipped` alanında raporlanır. Böylece servis çökmüşken 50 IP'lik bir istek 50 kez zaman aşımı beklemez.
 
 ```bash
 curl -X POST http://127.0.0.1:5000/api/batch \
@@ -79,7 +79,7 @@ curl -X POST http://127.0.0.1:5000/api/batch \
 ```
 
 ```json
-{"count": 2, "ok": 1, "failed": 1,
+{"count": 2, "ok": 1, "failed": 1, "upstream_skipped": 0,
  "results": [{"query": "8.8.8.8", "status": 200, "data": {"ip": "8.8.8.8", "...": "..."}, "error": null},
              {"query": "192.168.1.1", "status": 422, "data": null, "error": "Herkese açık olmayan IP adresi (özel)"}]}
 ```
