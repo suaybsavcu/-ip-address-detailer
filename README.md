@@ -63,10 +63,12 @@ Tarayıcınıza şunu yazın:
 `http://127.0.0.1:5000/api/8.8.8.8`
 
 **Sağlık kontrolü:**
-`GET /health` servisin ayakta olduğunu ve önbellek istatistiklerini döner:
+`GET /health` servisin ayakta olduğunu, önbellek istatistiklerini ve ipinfo.io çağrı istatistiklerini (`upstream`: çağrı ve hata sayısı, hata oranı, ortalama / maks. gecikme, son hata) döner. Önbellekten dönen sorgular `upstream.calls` içinde sayılmaz:
 
 ```json
-{"status": "ok", "token_configured": true, "cache": {"size": 1, "max_size": 1024, "ttl_seconds": 3600.0, "hits": 1, "misses": 1, "hit_rate": 0.5}}
+{"status": "ok", "token_configured": true,
+ "cache": {"size": 1, "max_size": 1024, "ttl_seconds": 3600.0, "hits": 1, "misses": 1, "hit_rate": 0.5},
+ "upstream": {"calls": 1, "errors": 0, "error_rate": 0.0, "avg_latency_ms": 85.3, "max_latency_ms": 85.3, "last_error": null}}
 ```
 
 **Toplu sorgu:**

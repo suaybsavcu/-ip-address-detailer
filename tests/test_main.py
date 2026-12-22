@@ -25,6 +25,7 @@ class FakeResponse:
 @pytest.fixture
 def client(monkeypatch):
     main.cache.clear()
+    main.upstream_stats.reset()
     calls = []
     sent = []
 
@@ -335,3 +336,32 @@ def test_batch_reports_zero_skipped_when_upstream_healthy(client):
     resp = client.post("/api/batch", json={"ips": ["8.8.8.8", "1.1.1.1"]})
     assert resp.get_json()["upstream_skipped"] == 0
     assert len(client.calls) == 2
+
+
+def test_health_reports_upstream_calls_errors_and_latency(client, monkeypatch):
+    assert client.get("/health").get_json()["upstream"]["calls"] == 0
+    client.get("/api/8.8.8.8")
+    client.get("/api/8.8.8.8")  # önbellekten: ipinfo.io çağrısı sayılmaz
+
+    def failing_get(url, params=None, headers=None, timeout=None):
+        raise requests.Timeout("timeout")
+
+    monkeypatch.setattr(main.requests, "get", failing_get)
+    client.get("/api/1.1.1.1")
+    upstream = client.get("/health").get_json()["upstream"]
+    assert upstream["calls"] == 2
+    assert upstream["errors"] == 1
+    assert upstream["error_rate"] == 0.5
+    assert upstream["last_error"] == "Timeout"
+    assert upstream["avg_latency_ms"] is not None and upstream["avg_latency_ms"] >= 0
+
+
+def test_upstream_stats_counts_http_errors():
+    stats = main.UpstreamStats()
+    stats.record(120.0)
+    stats.record(80.0, error="HTTP 429")
+    summary = stats.stats()
+    assert summary["avg_latency_ms"] == 100.0
+    assert summary["max_latency_ms"] == 120.0
+    assert summary["last_error"] == "HTTP 429"
+    assert main.UpstreamStats().stats()["error_rate"] is None

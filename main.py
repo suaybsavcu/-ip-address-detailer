@@ -79,6 +79,44 @@ class TTLCache:
         }
 
 
+class UpstreamStats:
+    """ipinfo.io çağrılarının sayısı, hata sayısı ve gecikmesi (izleme için).
+
+    Önbellek istatistiği servisin ne kadar az dışarı gittiğini, bu ise dışarı
+    gidildiğinde servisin ne kadar sağlıklı ve hızlı olduğunu gösterir.
+    """
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self.calls = 0
+        self.errors = 0
+        self.total_latency_ms = 0.0
+        self.max_latency_ms = 0.0
+        self.last_error: Optional[str] = None
+
+    def record(self, latency_ms: Optional[float], error: Optional[str] = None) -> None:
+        """Bir çağrıyı kaydeder. Ağ hatasında yanıt olmadığı için `latency_ms` None olabilir."""
+        self.calls += 1
+        if latency_ms is not None:
+            self.total_latency_ms += latency_ms
+            self.max_latency_ms = max(self.max_latency_ms, latency_ms)
+        if error is not None:
+            self.errors += 1
+            self.last_error = error
+
+    def stats(self) -> dict:
+        return {
+            "calls": self.calls,
+            "errors": self.errors,
+            "error_rate": round(self.errors / self.calls, 4) if self.calls else None,
+            "avg_latency_ms": round(self.total_latency_ms / self.calls, 1) if self.calls else None,
+            "max_latency_ms": round(self.max_latency_ms, 1) if self.calls else None,
+            "last_error": self.last_error,
+        }
+
+
 logging.basicConfig(
     level=os.environ.get("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -90,6 +128,7 @@ cache = TTLCache(
     max_size=int(os.environ.get("CACHE_MAX_SIZE", "1024")),
     ttl=float(os.environ.get("CACHE_TTL_SECONDS", "3600")),
 )
+upstream_stats = UpstreamStats()
 base_url = "https://api.ipinfo.io/lite/"
 # ipinfo.io token'ı yalnızca ortam değişkeninden okunur; koda yazılmaz.
 TOKEN: Optional[str] = os.environ.get("IPINFO_TOKEN") or None
@@ -133,7 +172,8 @@ def non_public_reason(ip: str) -> Optional[str]:
 @app.route("/health")
 def health():
     """Servis ayakta mı ve önbellek ne kadar işe yarıyor? (izleme / load balancer için)"""
-    return jsonify({"status": "ok", "token_configured": TOKEN is not None, "cache": cache.stats()})
+    return jsonify({"status": "ok", "token_configured": TOKEN is not None, "cache": cache.stats(),
+                    "upstream": upstream_stats.stats()})
 
 
 def auth_headers(token: str) -> dict[str, str]:
@@ -188,18 +228,22 @@ def lookup_ip(raw_ip: str,
     except requests.RequestException as exc:
         # Savunma amaçlı: istisna metni yine de loglanmaz, sadece türü.
         logger.warning("ipinfo.io unreachable ip=%s error=%s", ip, type(exc).__name__)
+        upstream_stats.record(None, error=type(exc).__name__)
         return {"error": "IP servisine ulaşılamadı"}, 503
     elapsed_ms = (time.monotonic() - started) * 1000
     if response.status_code != 200:
         logger.warning("ipinfo.io error ip=%s status=%s latency_ms=%.0f",
                        ip, response.status_code, elapsed_ms)
+        upstream_stats.record(elapsed_ms, error=f"HTTP {response.status_code}")
         return upstream_error(response)
     try:
         data = response.json()
     except ValueError:
         logger.warning("ipinfo.io returned non-JSON body ip=%s", ip)
+        upstream_stats.record(elapsed_ms, error="non-JSON body")
         return {"error": "IP servisi geçersiz yanıt döndürdü"}, 502
     logger.info("ipinfo.io ok ip=%s latency_ms=%.0f", ip, elapsed_ms)
+    upstream_stats.record(elapsed_ms)
     cache.set(ip, data)
     return data, 200
 
