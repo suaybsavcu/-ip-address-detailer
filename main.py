@@ -267,13 +267,42 @@ def upstream_error(response) -> tuple[dict, int]:
     return {"error": "IP bilgisi alınamadı", "status": status}, 502
 
 
-@app.route("/api/<ip>")
-def get_ip_api(ip):
-    body, status = lookup_ip(ip)
+# Uygulama bir ters proxy (nginx, load balancer) arkasındaysa istemcinin gerçek IP'si
+# X-Forwarded-For başlığındadır. Bu başlık istemci tarafından uydurulabildiği için
+# yalnızca TRUST_PROXY=1 ile okunur.
+TRUST_PROXY = os.environ.get("TRUST_PROXY") == "1"
+
+
+def client_ip(req) -> str:
+    """İsteği yapanın IP adresi: TRUST_PROXY=1 ise X-Forwarded-For'daki ilk adres."""
+    if TRUST_PROXY:
+        forwarded = req.headers.get("X-Forwarded-For", "")
+        first = forwarded.split(",")[0].strip()
+        if first:
+            return first
+    return req.remote_addr or ""
+
+
+def ip_response(body: dict, status: int):
+    """lookup_ip sonucunu Flask yanıtına çevirir; 429'da Retry-After başlığını iletir."""
     resp = jsonify(body)
     if status == 429 and "retry_after" in body:
         resp.headers["Retry-After"] = body["retry_after"]
     return resp, status
+
+
+@app.route("/api/me")
+def get_my_ip():
+    """İsteği yapan istemcinin kendi IP'sini sorgular ("benim IP'm nerede görünüyor?").
+
+    Yerelde 127.0.0.1 üzerinden çağrıldığında adres herkese açık olmadığı için 422 döner.
+    """
+    return ip_response(*lookup_ip(client_ip(request)))
+
+
+@app.route("/api/<ip>")
+def get_ip_api(ip):
+    return ip_response(*lookup_ip(ip))
 
 
 @app.route("/api/batch", methods=["POST"])

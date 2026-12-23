@@ -10,6 +10,7 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 * **Önbellekleme (Caching):** Daha önce sorgulanan IP'leri hafızada tutar. Önbellek süreli (TTL, varsayılan 1 saat) ve boyutu sınırlıdır (varsayılan 1024 kayıt, en eski kullanılan atılır); `CACHE_TTL_SECONDS` ve `CACHE_MAX_SIZE` ortam değişkenleriyle ayarlanır.
 * **JSON Çıktısı:** Sonuçları standart JSON formatında verir.
 * **Toplu Sorgu:** `POST /api/batch` ile tek istekte birden fazla IP.
+* **Kendi IP'n:** `GET /api/me` istemcinin kendi IP'sini sorgular (proxy arkasında `TRUST_PROXY=1`).
 * **Hızlı Yanıt:** Tekrarlayan isteklerde anında yanıt döner.
 * **Kota Koruması:** `192.168.x.x`, `127.0.0.1`, `::1` gibi internette yönlendirilemeyen adresler `422` döner; ipinfo.io kotası boşa harcanmaz.
 * **Loglama:** Önbellek isabet/ıskaları ve ipinfo.io çağrıları (durum kodu, gecikme ms) `logging` ile yazılır; seviye `LOG_LEVEL` ortam değişkeniyle seçilir (varsayılan `INFO`, önbellek isabetleri `DEBUG`). Token loglara yazılmaz; ipinfo.io'ya URL parametresi olarak değil `Authorization: Bearer` başlığıyla gönderilir.
@@ -61,6 +62,9 @@ Uygulama çalıştıktan sonra tarayıcınızdan veya Postman gibi bir araçtan 
 **Örnek İstek:**
 Tarayıcınıza şunu yazın:
 `http://127.0.0.1:5000/api/8.8.8.8`
+
+**Kendi IP'n:**
+`GET /api/me` isteği yapan istemcinin IP'sini sorgular (önbellek, doğrulama ve hata kodları `/api/<ip>` ile aynı). Yerelde `127.0.0.1` üzerinden çağrılırsa adres herkese açık olmadığı için `422` döner. Servis nginx / load balancer gibi bir ters proxy arkasındaysa `TRUST_PROXY=1` ile `X-Forwarded-For` başlığındaki ilk adres kullanılır; bu başlık istemci tarafından uydurulabildiği için varsayılan olarak yok sayılır.
 
 **Sağlık kontrolü:**
 `GET /health` servisin ayakta olduğunu, önbellek istatistiklerini ve ipinfo.io çağrı istatistiklerini (`upstream`: çağrı ve hata sayısı, hata oranı, ortalama / maks. gecikme, son hata) döner. Önbellekten dönen sorgular `upstream.calls` içinde sayılmaz:

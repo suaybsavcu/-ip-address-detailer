@@ -365,3 +365,26 @@ def test_upstream_stats_counts_http_errors():
     assert summary["max_latency_ms"] == 120.0
     assert summary["last_error"] == "HTTP 429"
     assert main.UpstreamStats().stats()["error_rate"] is None
+
+
+def test_me_uses_remote_addr_by_default(client, monkeypatch):
+    monkeypatch.setattr(main, "TRUST_PROXY", False)
+    resp = client.get("/api/me", environ_base={"REMOTE_ADDR": "8.8.8.8"},
+                      headers={"X-Forwarded-For": "1.1.1.1"})
+    assert resp.status_code == 200
+    assert resp.get_json()["ip"] == "8.8.8.8"  # uydurulabilir başlık yok sayılır
+
+
+def test_me_uses_first_forwarded_ip_when_proxy_trusted(client, monkeypatch):
+    monkeypatch.setattr(main, "TRUST_PROXY", True)
+    resp = client.get("/api/me", environ_base={"REMOTE_ADDR": "10.0.0.5"},
+                      headers={"X-Forwarded-For": "1.1.1.1, 10.0.0.2"})
+    assert resp.status_code == 200
+    assert resp.get_json()["ip"] == "1.1.1.1"
+
+
+def test_me_from_localhost_returns_422_without_calling_service(client, monkeypatch):
+    monkeypatch.setattr(main, "TRUST_PROXY", False)
+    resp = client.get("/api/me", environ_base={"REMOTE_ADDR": "127.0.0.1"})
+    assert resp.status_code == 422
+    assert client.calls == []
