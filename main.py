@@ -283,8 +283,31 @@ def client_ip(req) -> str:
     return req.remote_addr or ""
 
 
+def select_fields(body: dict, fields_param: Optional[str]) -> dict:
+    """`?fields=country,asn` verilirse yalnızca istenen alanları (ve her zaman `ip`) döndürür.
+
+    İstemci sadece ihtiyaç duyduğu alanları alır; önbellekteki kayıt değişmez.
+    Yanıtta olmayan alanlar sessizce atlanmaz, `missing_fields` içinde listelenir.
+    """
+    if not fields_param:
+        return body
+    wanted = [f.strip() for f in fields_param.split(",") if f.strip()]
+    if not wanted:
+        return body
+    selected = {k: body[k] for k in ["ip", *wanted] if k in body}
+    missing = [f for f in wanted if f not in body]
+    if missing:
+        selected["missing_fields"] = missing
+    return selected
+
+
 def ip_response(body: dict, status: int):
-    """lookup_ip sonucunu Flask yanıtına çevirir; 429'da Retry-After başlığını iletir."""
+    """lookup_ip sonucunu Flask yanıtına çevirir; 429'da Retry-After başlığını iletir.
+
+    Başarılı (200) yanıtlarda `?fields=` parametresiyle alan seçimi uygulanır.
+    """
+    if status == 200:
+        body = select_fields(body, request.args.get("fields"))
     resp = jsonify(body)
     if status == 429 and "retry_after" in body:
         resp.headers["Retry-After"] = body["retry_after"]

@@ -388,3 +388,23 @@ def test_me_from_localhost_returns_422_without_calling_service(client, monkeypat
     resp = client.get("/api/me", environ_base={"REMOTE_ADDR": "127.0.0.1"})
     assert resp.status_code == 422
     assert client.calls == []
+
+
+def test_fields_param_returns_only_requested_fields(client):
+    resp = client.get("/api/8.8.8.8?fields=country")
+    assert resp.status_code == 200
+    assert resp.get_json() == {"ip": "8.8.8.8", "country": "TR"}
+
+
+def test_fields_param_reports_missing_fields_and_keeps_cache_intact(client):
+    resp = client.get("/api/8.8.8.8?fields=country, asn")
+    assert resp.get_json() == {"ip": "8.8.8.8", "country": "TR", "missing_fields": ["asn"]}
+    full = client.get("/api/8.8.8.8")
+    assert full.get_json() == {"ip": "8.8.8.8", "country": "TR"}
+    assert len(client.calls) == 1
+
+
+def test_fields_param_is_ignored_on_errors(client):
+    resp = client.get("/api/not-an-ip?fields=country")
+    assert resp.status_code == 400
+    assert "error" in resp.get_json()
