@@ -8,6 +8,7 @@ from typing import Any, Callable, Optional
 
 import requests
 from flask import Flask, jsonify, request
+from werkzeug.exceptions import HTTPException
 
 
 class TTLCache:
@@ -381,6 +382,14 @@ def batch_lookup():
     ok = sum(1 for r in results if r["status"] == 200)
     return jsonify({"count": len(results), "ok": ok, "failed": len(results) - ok,
                     "upstream_skipped": skipped, "results": results})
+
+
+@app.errorhandler(HTTPException)
+def json_http_error(exc: HTTPException):
+    """404/405 gibi hatalar da API'nin geri kalanı gibi JSON döner (Flask varsayılanı HTML)."""
+    response = jsonify({"error": exc.name})
+    response.headers.extend(h for h in exc.get_headers() if h[0] == "Allow")
+    return response, exc.code
 
 
 if __name__ == "__main__":

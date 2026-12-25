@@ -465,3 +465,12 @@ def test_unexpected_json_type_returns_502_and_is_not_cached(client, monkeypatch)
     resp = client.get("/api/8.8.8.8?fields=country")
     assert resp.status_code == 502
     assert len(main.cache) == 0
+
+
+def test_unknown_path_and_wrong_method_return_json(client):
+    missing = client.get("/yok")
+    assert missing.status_code == 404
+    assert missing.get_json() == {"error": "Not Found"}
+    wrong = client.post("/api/me")
+    assert wrong.status_code == 405
+    assert wrong.is_json and "GET" in wrong.headers["Allow"]
