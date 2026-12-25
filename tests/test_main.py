@@ -458,3 +458,10 @@ def test_cache_survives_concurrent_expiry():
     now[0] = 5.0
     with ThreadPoolExecutor(2) as pool:
         assert list(pool.map(cache.get, ["8.8.8.8"] * 2)) == [None, None]
+
+
+def test_unexpected_json_type_returns_502_and_is_not_cached(client, monkeypatch):
+    monkeypatch.setattr(main.requests, "get", lambda *a, **k: FakeResponse(200, ["beklenmeyen"]))
+    resp = client.get("/api/8.8.8.8?fields=country")
+    assert resp.status_code == 502
+    assert len(main.cache) == 0

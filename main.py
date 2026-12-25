@@ -256,6 +256,10 @@ def lookup_ip(raw_ip: str,
         logger.warning("ipinfo.io returned non-JSON body ip=%s", ip)
         upstream_stats.record(elapsed_ms, error="non-JSON body")
         return {"error": "IP servisi geçersiz yanıt döndürdü"}, 502
+    if not isinstance(data, dict):
+        logger.warning("ipinfo.io returned unexpected JSON type ip=%s type=%s", ip, type(data).__name__)
+        upstream_stats.record(elapsed_ms, error="unexpected JSON type")
+        return {"error": "IP servisi geçersiz yanıt döndürdü"}, 502
     logger.info("ipinfo.io ok ip=%s latency_ms=%.0f", ip, elapsed_ms)
     upstream_stats.record(elapsed_ms)
     cache.set(ip, data)
