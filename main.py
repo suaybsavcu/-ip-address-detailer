@@ -1,6 +1,7 @@
 import ipaddress
 import logging
 import os
+import threading
 import time
 from collections import OrderedDict
 from typing import Any, Callable, Optional
@@ -15,6 +16,8 @@ class TTLCache:
     - Kayıtlar `ttl` saniye sonra geçersiz olur (IP bilgileri zamanla değişebilir).
     - `max_size` aşılınca en uzun süredir kullanılmayan kayıt (LRU) atılır; böylece
       çok sayıda farklı IP sorgulansa bile bellek sınırsız büyümez.
+    - Flask istekleri ayrı iş parçacıklarında işler; kilit olmadan iki istek aynı
+      süresi dolmuş kaydı silmeye çalışınca KeyError oluşur.
     """
 
     def __init__(self, max_size: int = 1024, ttl: float = 3600.0,
@@ -25,20 +28,22 @@ class TTLCache:
         self.ttl = ttl
         self._clock = clock
         self._data: "OrderedDict[str, tuple[float, Any]]" = OrderedDict()
+        self._lock = threading.Lock()
         self.hits = 0
         self.misses = 0
 
     def _lookup(self, key: str) -> Optional[Any]:
         """Süresi dolmamış kaydı döndürür; istatistikleri değiştirmez."""
-        item = self._data.get(key)
-        if item is None:
-            return None
-        expires_at, value = item
-        if self._clock() >= expires_at:
-            del self._data[key]
-            return None
-        self._data.move_to_end(key)
-        return value
+        with self._lock:
+            item = self._data.get(key)
+            if item is None:
+                return None
+            expires_at, value = item
+            if self._clock() >= expires_at:
+                del self._data[key]
+                return None
+            self._data.move_to_end(key)
+            return value
 
     def get(self, key: str) -> Optional[Any]:
         """Kaydı döndürür ve isabet (hit) / ıska (miss) sayacını günceller."""
@@ -50,10 +55,11 @@ class TTLCache:
         return value
 
     def set(self, key: str, value: Any) -> None:
-        self._data[key] = (self._clock() + self.ttl, value)
-        self._data.move_to_end(key)
-        while len(self._data) > self.max_size:
-            self._data.popitem(last=False)
+        with self._lock:
+            self._data[key] = (self._clock() + self.ttl, value)
+            self._data.move_to_end(key)
+            while len(self._data) > self.max_size:
+                self._data.popitem(last=False)
 
     def __contains__(self, key: str) -> bool:
         return self._lookup(key) is not None

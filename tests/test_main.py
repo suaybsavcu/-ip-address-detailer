@@ -435,3 +435,26 @@ def test_fields_param_is_ignored_on_errors(client):
     resp = client.get("/api/not-an-ip?fields=country")
     assert resp.status_code == 400
     assert "error" in resp.get_json()
+
+
+def test_cache_survives_concurrent_expiry():
+    """İki iş parçacığı aynı süresi dolmuş kaydı okuyunca KeyError oluşmamalı."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    now = [0.0]
+    barrier = Barrier(2, timeout=0.2)
+
+    def clock():
+        if now[0]:  # iki okuyucuyu "süresi doldu" kararında buluştur
+            try:
+                barrier.wait()
+            except Exception:  # kilit varsa ikinci okuyucu buraya aynı anda gelemez
+                pass
+        return now[0]
+
+    cache = main.TTLCache(ttl=1, clock=clock)
+    cache.set("8.8.8.8", {"ip": "8.8.8.8"})
+    now[0] = 5.0
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(cache.get, ["8.8.8.8"] * 2)) == [None, None]
