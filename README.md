@@ -10,16 +10,9 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 * **Önbellekleme (Caching):** Daha önce sorgulanan IP'leri hafızada tutar. Önbellek süreli (TTL, varsayılan 1 saat) ve boyutu sınırlıdır (varsayılan 1024 kayıt, en eski kullanılan atılır); `CACHE_TTL_SECONDS` ve `CACHE_MAX_SIZE` ortam değişkenleriyle ayarlanır.
 * **JSON Çıktısı:** Sonuçları standart JSON formatında verir.
 * **Toplu Sorgu:** `POST /api/batch` ile tek istekte birden fazla IP.
-* **Alan seçimi:**
-`?fields=` parametresiyle (`/api/<ip>` ve `/api/me`) yalnızca istenen alanlar döner; `ip` her zaman eklenir. Yanıtta bulunmayan alanlar `missing_fields` içinde listelenir. Önbellekteki kayıt değişmez, farklı alan seçimleri aynı önbellek kaydını kullanır.
+* **Alan seçimi:** `?fields=` parametresiyle (`/api/<ip>` ve `/api/me`) yalnızca istenen alanlar döner; `ip` her zaman eklenir. Yanıtta bulunmayan alanlar `missing_fields` içinde listelenir. Önbellekteki kayıt değişmez, farklı alan seçimleri aynı önbellek kaydını kullanır.
 
-`http://127.0.0.1:5000/api/8.8.8.8?fields=country,asn`
-
-```json
-{"ip": "8.8.8.8", "country": "United States", "asn": "AS15169"}
-```
-
-**Kendi IP'n:** `GET /api/me` istemcinin kendi IP'sini sorgular (proxy arkasında `TRUST_PROXY=1`).
+* **Kendi IP'n:** `GET /api/me` istemcinin kendi IP'sini sorgular (proxy arkasında `TRUST_PROXY=1`).
 * **Hızlı Yanıt:** Tekrarlayan isteklerde anında yanıt döner.
 * **Kota Koruması:** `192.168.x.x`, `127.0.0.1`, `::1` gibi internette yönlendirilemeyen adresler `422` döner; ipinfo.io kotası boşa harcanmaz.
 * **Loglama:** Önbellek isabet/ıskaları ve ipinfo.io çağrıları (durum kodu, gecikme ms) `logging` ile yazılır; seviye `LOG_LEVEL` ortam değişkeniyle seçilir (varsayılan `INFO`, önbellek isabetleri `DEBUG`). Token loglara yazılmaz; ipinfo.io'ya URL parametresi olarak değil `Authorization: Bearer` başlığıyla gönderilir.
@@ -30,6 +23,7 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 | Kod | Durum |
 |---|---|
 | `400` | Geçersiz IP adresi |
+| `404` / `405` | Bilinmeyen adres ya da yanlış HTTP metodu |
 | `422` | Herkese açık olmayan adres (özel, loopback, link-local, multicast, ayrılmış); dış servise gönderilmez |
 | `429` | ipinfo.io istek limiti aşıldı; ipinfo `Retry-After` gönderdiyse aynı başlık iletilir |
 | `502` | ipinfo.io beklenmeyen bir hata ya da geçersiz (JSON olmayan) yanıt döndürdü |
@@ -71,6 +65,13 @@ Uygulama çalıştıktan sonra tarayıcınızdan veya Postman gibi bir araçtan 
 **Örnek İstek:**
 Tarayıcınıza şunu yazın:
 `http://127.0.0.1:5000/api/8.8.8.8`
+
+**Alan seçimi:**
+`http://127.0.0.1:5000/api/8.8.8.8?fields=country,asn`
+
+```json
+{"ip": "8.8.8.8", "country": "United States", "asn": "AS15169"}
+```
 
 **Kendi IP'n:**
 `GET /api/me` isteği yapan istemcinin IP'sini sorgular (önbellek, doğrulama ve hata kodları `/api/<ip>` ile aynı). Yerelde `127.0.0.1` üzerinden çağrılırsa adres herkese açık olmadığı için `422` döner. Servis nginx / load balancer gibi bir ters proxy arkasındaysa `TRUST_PROXY=1` ile `X-Forwarded-For` başlığındaki ilk adres kullanılır; bu başlık istemci tarafından uydurulabildiği için varsayılan olarak yok sayılır.
