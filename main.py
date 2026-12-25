@@ -133,16 +133,24 @@ base_url = "https://api.ipinfo.io/lite/"
 # ipinfo.io token'ı yalnızca ortam değişkeninden okunur; koda yazılmaz.
 TOKEN: Optional[str] = os.environ.get("IPINFO_TOKEN") or None
 
-def normalize_ip(raw: str):
+def normalize_ip(raw: str) -> Optional[str]:
     """Geçerli bir IPv4/IPv6 adresini standart biçimde döndürür, geçersizse None.
 
     Örn. "2001:DB8::0001" -> "2001:db8::1". Böylece aynı adresin farklı yazımları
     önbellekte tek kayıt olur ve geçersiz girdiler dış servise hiç gitmez.
+
+    IPv4-mapped IPv6 adresleri ("::ffff:8.8.8.8") IPv4'e çevrilir: çift yığınlı
+    (dual-stack) soketlerde IPv4 istemcilerin `remote_addr` değeri bu biçimde
+    gelir. Çevrilmezse aynı adres ayrı önbellek kaydı olur ve eski Python
+    sürümlerinde (::ffff:0:0/96 "ayrılmış" sayılır) herkese açık IP'ler 422 alır.
     """
     try:
-        return str(ipaddress.ip_address(raw.strip()))
+        addr = ipaddress.ip_address(raw.strip())
     except ValueError:
         return None
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return str(addr)
 
 
 def non_public_reason(ip: str) -> Optional[str]:

@@ -69,6 +69,33 @@ def test_equivalent_ipv6_spellings_share_cache(client):
     assert len(client.calls) == 1
 
 
+def test_ipv4_mapped_ipv6_is_normalized_to_ipv4():
+    assert main.normalize_ip("::ffff:8.8.8.8") == "8.8.8.8"
+    assert main.normalize_ip("::FFFF:0808:0808") == "8.8.8.8"
+    assert main.normalize_ip("2001:db8::8.8.8.8") == "2001:db8::808:808"  # mapped değil
+
+
+def test_ipv4_mapped_address_shares_cache_with_ipv4(client):
+    first = client.get("/api/::ffff:8.8.8.8")
+    second = client.get("/api/8.8.8.8")
+    assert first.status_code == second.status_code == 200
+    assert client.calls == [main.base_url + "8.8.8.8"]
+
+
+def test_ipv4_mapped_private_address_returns_422(client):
+    resp = client.get("/api/::ffff:192.168.1.1")
+    assert resp.status_code == 422
+    assert resp.get_json()["ip"] == "192.168.1.1"
+    assert client.calls == []
+
+
+def test_me_normalizes_dual_stack_remote_addr(client, monkeypatch):
+    monkeypatch.setattr(main, "TRUST_PROXY", False)
+    resp = client.get("/api/me", environ_base={"REMOTE_ADDR": "::ffff:8.8.8.8"})
+    assert resp.status_code == 200
+    assert client.calls == [main.base_url + "8.8.8.8"]
+
+
 def test_upstream_error_returns_502_and_is_not_cached(client, monkeypatch):
     monkeypatch.setattr(main.requests, "get", lambda *a, **k: FakeResponse(500))
     resp = client.get("/api/1.1.1.1")
