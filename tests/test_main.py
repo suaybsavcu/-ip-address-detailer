@@ -130,6 +130,30 @@ def test_ttl_cache_expires_entries():
     assert "8.8.8.8" not in c and len(c) == 0
 
 
+def test_cache_stats_do_not_count_expired_entries():
+    clock = FakeClock()
+    c = main.TTLCache(max_size=10, ttl=60, clock=clock)
+    c.set("8.8.8.8", {"country": "US"})
+    clock.now = 30
+    c.set("1.1.1.1", {"country": "AU"})
+    clock.now = 61  # ilk kaydın süresi doldu ama hiç okunmadı
+    assert c.stats()["size"] == 1
+    assert len(c) == 1
+    assert c.get("1.1.1.1") == {"country": "AU"}
+
+
+def test_cache_counters_are_exact_under_concurrent_gets():
+    from concurrent.futures import ThreadPoolExecutor
+
+    c = main.TTLCache(max_size=10, ttl=60)
+    c.set("8.8.8.8", {"country": "US"})
+    keys = ["8.8.8.8", "9.9.9.9"] * 2000
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(c.get, keys))
+    stats = c.stats()
+    assert (stats["hits"], stats["misses"]) == (2000, 2000)
+
+
 def test_ttl_cache_evicts_least_recently_used():
     c = main.TTLCache(max_size=2, ttl=60, clock=FakeClock())
     c.set("a", 1)

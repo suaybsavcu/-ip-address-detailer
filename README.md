@@ -77,7 +77,7 @@ Tarayıcınıza şunu yazın:
 `GET /api/me` isteği yapan istemcinin IP'sini sorgular (önbellek, doğrulama ve hata kodları `/api/<ip>` ile aynı). Yerelde `127.0.0.1` üzerinden çağrılırsa adres herkese açık olmadığı için `422` döner. Servis nginx / load balancer gibi bir ters proxy arkasındaysa `TRUST_PROXY=1` ile `X-Forwarded-For` başlığındaki ilk adres kullanılır; bu başlık istemci tarafından uydurulabildiği için varsayılan olarak yok sayılır.
 
 **Sağlık kontrolü:**
-`GET /health` servisin ayakta olduğunu, önbellek istatistiklerini ve ipinfo.io çağrı istatistiklerini (`upstream`: çağrı ve hata sayısı, hata oranı, ortalama / maks. gecikme, son hata) döner. Önbellekten dönen sorgular `upstream.calls` içinde sayılmaz:
+`GET /health` servisin ayakta olduğunu, önbellek istatistiklerini ve ipinfo.io çağrı istatistiklerini (`upstream`: çağrı ve hata sayısı, hata oranı, ortalama / maks. gecikme, son hata) döner. Önbellekten dönen sorgular `upstream.calls` içinde sayılmaz; `cache.size` yalnızca süresi dolmamış kayıtları sayar:
 
 ```json
 {"status": "ok", "token_configured": true,

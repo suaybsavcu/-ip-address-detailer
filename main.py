@@ -33,27 +33,42 @@ class TTLCache:
         self.hits = 0
         self.misses = 0
 
+    def _lookup_locked(self, key: str) -> Optional[Any]:
+        """Süresi dolmamış kaydı döndürür; çağıran kilidi tutmalıdır."""
+        item = self._data.get(key)
+        if item is None:
+            return None
+        expires_at, value = item
+        if self._clock() >= expires_at:
+            del self._data[key]
+            return None
+        self._data.move_to_end(key)
+        return value
+
     def _lookup(self, key: str) -> Optional[Any]:
         """Süresi dolmamış kaydı döndürür; istatistikleri değiştirmez."""
         with self._lock:
-            item = self._data.get(key)
-            if item is None:
-                return None
-            expires_at, value = item
-            if self._clock() >= expires_at:
-                del self._data[key]
-                return None
-            self._data.move_to_end(key)
-            return value
+            return self._lookup_locked(key)
 
     def get(self, key: str) -> Optional[Any]:
-        """Kaydı döndürür ve isabet (hit) / ıska (miss) sayacını günceller."""
-        value = self._lookup(key)
-        if value is None:
-            self.misses += 1
-        else:
-            self.hits += 1
-        return value
+        """Kaydı döndürür ve isabet (hit) / ıska (miss) sayacını günceller.
+
+        Sayaçlar da kilit altında artırılır; aksi halde eşzamanlı isteklerde
+        `self.hits += 1` gibi oku-yaz işlemleri birbirini ezip sayım kaybolur.
+        """
+        with self._lock:
+            value = self._lookup_locked(key)
+            if value is None:
+                self.misses += 1
+            else:
+                self.hits += 1
+            return value
+
+    def _purge_expired_locked(self) -> None:
+        """Süresi dolmuş tüm kayıtları siler; çağıran kilidi tutmalıdır."""
+        now = self._clock()
+        for key in [k for k, (expires_at, _) in self._data.items() if now >= expires_at]:
+            del self._data[key]
 
     def set(self, key: str, value: Any) -> None:
         with self._lock:
@@ -66,23 +81,34 @@ class TTLCache:
         return self._lookup(key) is not None
 
     def __len__(self) -> int:
-        return len(self._data)
+        """Süresi dolmamış kayıt sayısı (süresi dolanlar sayılmadan önce silinir)."""
+        with self._lock:
+            self._purge_expired_locked()
+            return len(self._data)
 
     def clear(self) -> None:
-        self._data.clear()
-        self.hits = 0
-        self.misses = 0
+        with self._lock:
+            self._data.clear()
+            self.hits = 0
+            self.misses = 0
 
     def stats(self) -> dict:
-        """Önbellek durumu: boyut, sınırlar, hit/miss sayıları ve isabet oranı."""
-        lookups = self.hits + self.misses
+        """Önbellek durumu: canlı kayıt sayısı, sınırlar, hit/miss sayıları ve isabet oranı.
+
+        `size` süresi dolmuş ama henüz okunmadığı için silinmemiş kayıtları saymaz;
+        böylece /health önbelleği gerçekte olduğundan dolu göstermez.
+        """
+        with self._lock:
+            self._purge_expired_locked()
+            size, hits, misses = len(self._data), self.hits, self.misses
+        lookups = hits + misses
         return {
-            "size": len(self._data),
+            "size": size,
             "max_size": self.max_size,
             "ttl_seconds": self.ttl,
-            "hits": self.hits,
-            "misses": self.misses,
-            "hit_rate": round(self.hits / lookups, 4) if lookups else None,
+            "hits": hits,
+            "misses": misses,
+            "hit_rate": round(hits / lookups, 4) if lookups else None,
         }
 
 
