@@ -498,3 +498,27 @@ def test_unknown_path_and_wrong_method_return_json(client):
     wrong = client.post("/api/me")
     assert wrong.status_code == 405
     assert wrong.is_json and "GET" in wrong.headers["Allow"]
+
+
+
+@pytest.mark.parametrize("value, cast, expected", [("2048", int, 2048), (" 90.5 ", float, 90.5)])
+def test_env_number_parses_valid_values(value, cast, expected):
+    assert main.env_number("CACHE_MAX_SIZE", "1024", cast, env={"CACHE_MAX_SIZE": value}) == expected
+
+
+def test_env_number_uses_default_when_unset():
+    assert main.env_number("MAX_BATCH_SIZE", "50", int, env={}) == 50
+
+
+@pytest.mark.parametrize("value, message", [("abc", "tam sayı"), ("1.5", "tam sayı"), ("0", "pozitif"), ("-3", "pozitif")])
+def test_env_number_rejects_bad_values_with_variable_name(value, message):
+    with pytest.raises(main.ConfigError, match=message) as exc:
+        main.env_number("MAX_BATCH_SIZE", "50", int, env={"MAX_BATCH_SIZE": value})
+    assert "MAX_BATCH_SIZE" in str(exc.value)
+
+
+def test_env_log_level_accepts_any_case_and_rejects_unknown():
+    assert main.env_log_level(env={"LOG_LEVEL": "debug"}) == "DEBUG"
+    assert main.env_log_level(env={}) == "INFO"
+    with pytest.raises(main.ConfigError, match="LOG_LEVEL"):
+        main.env_log_level(env={"LOG_LEVEL": "verbose"})

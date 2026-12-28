@@ -150,16 +150,48 @@ class UpstreamStats:
         }
 
 
+class ConfigError(RuntimeError):
+    """Geçersiz ortam değişkeni değeri (sunucu başlamadan açık mesajla durmak için)."""
+
+
+def env_number(name: str, default: str, cast: Callable[[str], Any] = int, env=None):
+    """Ortam değişkenini sayıya çevirir; sayı değilse ya da pozitif değilse ConfigError verir.
+
+    `int("abc")` gibi bir hata gunicorn'da sadece traceback olarak görünür ve hangi
+    değişkenin yanlış olduğunu söylemez; burada değişken adı ve değer mesaja yazılır.
+    """
+    env = os.environ if env is None else env
+    raw = env.get(name, default).strip()
+    try:
+        value = cast(raw)
+    except ValueError:
+        kind = "tam sayı" if cast is int else "sayı"
+        raise ConfigError(f"{name} bir {kind} olmalı, verilen: {raw!r}") from None
+    if value <= 0:
+        raise ConfigError(f"{name} pozitif olmalı, verilen: {raw!r}")
+    return value
+
+
+def env_log_level(env=None) -> str:
+    """LOG_LEVEL değerini doğrular (DEBUG, INFO, WARNING, ERROR, CRITICAL)."""
+    env = os.environ if env is None else env
+    level = env.get("LOG_LEVEL", "INFO").strip().upper()
+    allowed = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+    if level not in allowed:
+        raise ConfigError(f"LOG_LEVEL şunlardan biri olmalı: {', '.join(allowed)}; verilen: {level!r}")
+    return level
+
+
 logging.basicConfig(
-    level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+    level=env_log_level(),
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 logger = logging.getLogger("ip_detailer")
 
 app = Flask(__name__)
 cache = TTLCache(
-    max_size=int(os.environ.get("CACHE_MAX_SIZE", "1024")),
-    ttl=float(os.environ.get("CACHE_TTL_SECONDS", "3600")),
+    max_size=env_number("CACHE_MAX_SIZE", "1024", int),
+    ttl=env_number("CACHE_TTL_SECONDS", "3600", float),
 )
 upstream_stats = UpstreamStats()
 base_url = "https://api.ipinfo.io/lite/"
@@ -222,7 +254,7 @@ def auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
 
-MAX_BATCH_SIZE = int(os.environ.get("MAX_BATCH_SIZE", "50"))
+MAX_BATCH_SIZE = env_number("MAX_BATCH_SIZE", "50", int)
 
 
 # Bu durum kodları servisin şu an hiçbir IP için yanıt vermeyeceğini gösterir
