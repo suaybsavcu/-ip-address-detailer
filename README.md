@@ -9,6 +9,7 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 * **IP Sorgulama:** Herhangi bir IP adresi için lokasyon ve servis sağlayıcı bilgisi.
 * **Önbellekleme (Caching):** Daha önce sorgulanan IP'leri hafızada tutar. Önbellek süreli (TTL, varsayılan 1 saat) ve boyutu sınırlıdır (varsayılan 1024 kayıt, en eski kullanılan atılır); `CACHE_TTL_SECONDS` ve `CACHE_MAX_SIZE` ortam değişkenleriyle ayarlanır.
 * **JSON Çıktısı:** Sonuçları standart JSON formatında verir.
+* **Önbellek başlığı:** `/api/<ip>` ve `/api/me` başarılı yanıtlarında `X-Cache: HIT` (önbellekten) ya da `X-Cache: MISS` (ipinfo.io'dan yeni alındı) başlığı döner; hata yanıtlarında bu başlık yoktur. `curl -i http://127.0.0.1:5000/api/8.8.8.8` ile görülebilir.
 * **Toplu Sorgu:** `POST /api/batch` ile tek istekte birden fazla IP.
 * **Alan seçimi:** `?fields=` parametresiyle (`/api/<ip>` ve `/api/me`) yalnızca istenen alanlar döner; `ip` her zaman eklenir. Yanıtta bulunmayan alanlar `missing_fields` içinde listelenir. Önbellekteki kayıt değişmez, farklı alan seçimleri aynı önbellek kaydını kullanır.
 

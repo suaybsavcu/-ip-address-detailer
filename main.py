@@ -264,7 +264,20 @@ UPSTREAM_UNAVAILABLE_STATUSES = (429, 503)
 
 def lookup_ip(raw_ip: str,
               upstream_failure: Optional[tuple[dict, int]] = None) -> tuple[dict, int]:
-    """Tek bir IP için (gövde, HTTP durum kodu) döndürür.
+    """Tek bir IP için (gövde, HTTP durum kodu) döndürür (bkz. ``lookup_ip_with_cache_status``)."""
+    body, status, _ = lookup_ip_with_cache_status(raw_ip, upstream_failure)
+    return body, status
+
+
+def lookup_ip_with_cache_status(raw_ip: str,
+                                upstream_failure: Optional[tuple[dict, int]] = None
+                                ) -> tuple[dict, int, Optional[str]]:
+    """Tek bir IP için (gövde, HTTP durum kodu, önbellek durumu) döndürür.
+
+    Önbellek durumu: kayıt önbellekten geldiyse ``"HIT"``, ipinfo.io'dan yeni alındıysa
+    ``"MISS"``; doğrulama ya da servis hatasıyla biten isteklerde ``None``. Durum burada
+    belirlenir (``cache.hits`` sayacından sonradan çıkarılmaz), böylece eşzamanlı
+    isteklerde başka bir isteğin isabeti yanlış yanıta yazılmaz.
 
     Doğrulama, herkese açık olmayan adres kontrolü, önbellek ve ipinfo.io çağrısı
     burada; hem `/api/<ip>` hem `/api/batch` aynı akışı kullanır.
@@ -275,22 +288,22 @@ def lookup_ip(raw_ip: str,
     """
     ip = normalize_ip(raw_ip)
     if ip is None:
-        return {"error": "Geçersiz IP adresi", "ip": raw_ip}, 400
+        return {"error": "Geçersiz IP adresi", "ip": raw_ip}, 400, None
     reason = non_public_reason(ip)
     if reason is not None:
-        return {"error": f"Herkese açık olmayan IP adresi ({reason})", "ip": ip}, 422
+        return {"error": f"Herkese açık olmayan IP adresi ({reason})", "ip": ip}, 422, None
 
     cached = cache.get(ip)
     if cached is not None:
         logger.debug("cache hit ip=%s", ip)
-        return cached, 200
+        return cached, 200, "HIT"
 
     if upstream_failure is not None:
-        return upstream_failure
+        return (*upstream_failure, None)
 
     if TOKEN is None:
         # Token'sız istek ipinfo.io'da reddedilir; servise gitmeden nedeni açıkça söyle.
-        return {"error": "IPINFO_TOKEN ortam değişkeni tanımlı değil"}, 503
+        return {"error": "IPINFO_TOKEN ortam değişkeni tanımlı değil"}, 503, None
 
     logger.info("cache miss ip=%s, querying ipinfo.io", ip)
     started = time.monotonic()
@@ -302,27 +315,27 @@ def lookup_ip(raw_ip: str,
         # Savunma amaçlı: istisna metni yine de loglanmaz, sadece türü.
         logger.warning("ipinfo.io unreachable ip=%s error=%s", ip, type(exc).__name__)
         upstream_stats.record(None, error=type(exc).__name__)
-        return {"error": "IP servisine ulaşılamadı"}, 503
+        return {"error": "IP servisine ulaşılamadı"}, 503, None
     elapsed_ms = (time.monotonic() - started) * 1000
     if response.status_code != 200:
         logger.warning("ipinfo.io error ip=%s status=%s latency_ms=%.0f",
                        ip, response.status_code, elapsed_ms)
         upstream_stats.record(elapsed_ms, error=f"HTTP {response.status_code}")
-        return upstream_error(response)
+        return (*upstream_error(response), None)
     try:
         data = response.json()
     except ValueError:
         logger.warning("ipinfo.io returned non-JSON body ip=%s", ip)
         upstream_stats.record(elapsed_ms, error="non-JSON body")
-        return {"error": "IP servisi geçersiz yanıt döndürdü"}, 502
+        return {"error": "IP servisi geçersiz yanıt döndürdü"}, 502, None
     if not isinstance(data, dict):
         logger.warning("ipinfo.io returned unexpected JSON type ip=%s type=%s", ip, type(data).__name__)
         upstream_stats.record(elapsed_ms, error="unexpected JSON type")
-        return {"error": "IP servisi geçersiz yanıt döndürdü"}, 502
+        return {"error": "IP servisi geçersiz yanıt döndürdü"}, 502, None
     logger.info("ipinfo.io ok ip=%s latency_ms=%.0f", ip, elapsed_ms)
     upstream_stats.record(elapsed_ms)
     cache.set(ip, data)
-    return data, 200
+    return data, 200, "MISS"
 
 
 def upstream_error(response) -> tuple[dict, int]:
@@ -378,16 +391,19 @@ def select_fields(body: dict, fields_param: Optional[str]) -> dict:
     return selected
 
 
-def ip_response(body: dict, status: int):
+def ip_response(body: dict, status: int, cache_status: Optional[str] = None):
     """lookup_ip sonucunu Flask yanıtına çevirir; 429'da Retry-After başlığını iletir.
 
     Başarılı (200) yanıtlarda `?fields=` parametresiyle alan seçimi uygulanır.
+    `cache_status` verilirse `X-Cache: HIT` / `X-Cache: MISS` başlığı eklenir.
     """
     if status == 200:
         body = select_fields(body, request.args.get("fields"))
     resp = jsonify(body)
     if status == 429 and "retry_after" in body:
         resp.headers["Retry-After"] = body["retry_after"]
+    if cache_status is not None:
+        resp.headers["X-Cache"] = cache_status
     return resp, status
 
 
@@ -397,12 +413,12 @@ def get_my_ip():
 
     Yerelde 127.0.0.1 üzerinden çağrıldığında adres herkese açık olmadığı için 422 döner.
     """
-    return ip_response(*lookup_ip(client_ip(request)))
+    return ip_response(*lookup_ip_with_cache_status(client_ip(request)))
 
 
 @app.route("/api/<ip>")
 def get_ip_api(ip):
-    return ip_response(*lookup_ip(ip))
+    return ip_response(*lookup_ip_with_cache_status(ip))
 
 
 @app.route("/api/batch", methods=["POST"])

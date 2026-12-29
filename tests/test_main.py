@@ -522,3 +522,16 @@ def test_env_log_level_accepts_any_case_and_rejects_unknown():
     assert main.env_log_level(env={}) == "INFO"
     with pytest.raises(main.ConfigError, match="LOG_LEVEL"):
         main.env_log_level(env={"LOG_LEVEL": "verbose"})
+
+
+def test_x_cache_header_reports_miss_then_hit(client):
+    first = client.get("/api/8.8.8.8")
+    second = client.get("/api/8.8.8.8?fields=country")
+    assert first.status_code == 200 and first.headers["X-Cache"] == "MISS"
+    assert second.status_code == 200 and second.headers["X-Cache"] == "HIT"
+    assert len(client.calls) == 1
+
+
+def test_x_cache_header_is_absent_on_errors(client):
+    assert "X-Cache" not in client.get("/api/999.1.1.1").headers   # 400
+    assert "X-Cache" not in client.get("/api/192.168.1.1").headers  # 422
