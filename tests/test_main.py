@@ -535,3 +535,13 @@ def test_x_cache_header_reports_miss_then_hit(client):
 def test_x_cache_header_is_absent_on_errors(client):
     assert "X-Cache" not in client.get("/api/999.1.1.1").headers   # 400
     assert "X-Cache" not in client.get("/api/192.168.1.1").headers  # 422
+
+
+def test_batch_applies_fields_param_to_each_successful_result(client):
+    resp = client.post("/api/batch?fields=country,asn", json={"ips": ["8.8.8.8", "not-an-ip"]})
+    results = resp.get_json()["results"]
+    assert results[0]["data"] == {"ip": "8.8.8.8", "country": "TR", "missing_fields": ["asn"]}
+    assert results[1]["data"] is None and results[1]["error"]
+    # önbellekteki tam kayıt değişmemeli
+    assert client.get("/api/8.8.8.8").get_json() == {"ip": "8.8.8.8", "country": "TR"}
+    assert len(client.calls) == 1

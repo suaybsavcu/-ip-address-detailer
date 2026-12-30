@@ -430,7 +430,9 @@ def batch_lookup():
     ipinfo.io 429 ya da 503 döndürürse (limit, ağ hatası, token sorunu) kalan
     önbellek dışı IP'ler için servise tekrar gidilmez; aynı hata döner ve
     `upstream_skipped` alanında bu IP'lerin sayısı raporlanır.
+    `?fields=country,asn` tekil sorgulardaki gibi her başarılı sonucun `data` alanına uygulanır.
     """
+    fields = request.args.get("fields")
     payload = request.get_json(silent=True)
     ips = payload.get("ips") if isinstance(payload, dict) else None
     if not isinstance(ips, list) or not all(isinstance(x, str) for x in ips):
@@ -451,7 +453,8 @@ def batch_lookup():
             upstream_failure = (body, status)
             logger.warning("batch: ipinfo.io unavailable (status=%s), skipping remaining uncached IPs",
                            status)
-        results.append({"query": raw, "status": status, "data": body if status == 200 else None,
+        results.append({"query": raw, "status": status,
+                        "data": select_fields(body, fields) if status == 200 else None,
                         "error": body.get("error") if status != 200 else None})
     ok = sum(1 for r in results if r["status"] == 200)
     return jsonify({"count": len(results), "ok": ok, "failed": len(results) - ok,

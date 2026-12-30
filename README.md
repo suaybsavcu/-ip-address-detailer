@@ -11,7 +11,7 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 * **JSON Çıktısı:** Sonuçları standart JSON formatında verir.
 * **Önbellek başlığı:** `/api/<ip>` ve `/api/me` başarılı yanıtlarında `X-Cache: HIT` (önbellekten) ya da `X-Cache: MISS` (ipinfo.io'dan yeni alındı) başlığı döner; hata yanıtlarında bu başlık yoktur. `curl -i http://127.0.0.1:5000/api/8.8.8.8` ile görülebilir.
 * **Toplu Sorgu:** `POST /api/batch` ile tek istekte birden fazla IP.
-* **Alan seçimi:** `?fields=` parametresiyle (`/api/<ip>` ve `/api/me`) yalnızca istenen alanlar döner; `ip` her zaman eklenir. Yanıtta bulunmayan alanlar `missing_fields` içinde listelenir. Önbellekteki kayıt değişmez, farklı alan seçimleri aynı önbellek kaydını kullanır.
+* **Alan seçimi:** `?fields=` parametresiyle (`/api/<ip>`, `/api/me` ve `/api/batch`'te her sonucun `data` alanı) yalnızca istenen alanlar döner; `ip` her zaman eklenir. Yanıtta bulunmayan alanlar `missing_fields` içinde listelenir. Önbellekteki kayıt değişmez, farklı alan seçimleri aynı önbellek kaydını kullanır.
 
 * **Kendi IP'n:** `GET /api/me` istemcinin kendi IP'sini sorgular (proxy arkasında `TRUST_PROXY=1`).
 * **Hızlı Yanıt:** Tekrarlayan isteklerde anında yanıt döner.
@@ -109,6 +109,14 @@ curl -X POST http://127.0.0.1:5000/api/batch \
 {"count": 2, "ok": 1, "failed": 1, "upstream_skipped": 0,
  "results": [{"query": "8.8.8.8", "status": 200, "data": {"ip": "8.8.8.8", "...": "..."}, "error": null},
              {"query": "192.168.1.1", "status": 422, "data": null, "error": "Herkese açık olmayan IP adresi (özel)"}]}
+```
+
+Toplu sorguda da `?fields=` kullanılabilir; her başarılı sonucun `data` alanında yalnızca istenen alanlar (ve `ip`) döner:
+
+```bash
+curl -X POST "http://127.0.0.1:5000/api/batch?fields=country" \
+     -H "Content-Type: application/json" \
+     -d '{"ips": ["8.8.8.8", "1.1.1.1"]}'
 ```
 
 ## 🧪 Testler
