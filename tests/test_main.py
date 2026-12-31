@@ -545,3 +545,32 @@ def test_batch_applies_fields_param_to_each_successful_result(client):
     # önbellekteki tam kayıt değişmemeli
     assert client.get("/api/8.8.8.8").get_json() == {"ip": "8.8.8.8", "country": "TR"}
     assert len(client.calls) == 1
+
+
+def _metric_values(text):
+    return {line.split()[0]: float(line.split()[1]) for line in text.splitlines()
+            if line and not line.startswith("#")}
+
+
+def test_metrics_endpoint_exposes_prometheus_counters(client):
+    client.get("/api/8.8.8.8")
+    client.get("/api/8.8.8.8")
+    resp = client.get("/metrics")
+    assert resp.status_code == 200
+    assert resp.headers["Content-Type"].startswith("text/plain; version=0.0.4")
+    text = resp.get_data(as_text=True)
+    assert "# TYPE ipdetailer_cache_hits_total counter" in text
+    values = _metric_values(text)
+    assert values["ipdetailer_cache_hits_total"] == 1
+    assert values["ipdetailer_cache_misses_total"] == 1
+    assert values["ipdetailer_cache_size"] == 1
+    assert values["ipdetailer_upstream_calls_total"] == 1
+    assert values["ipdetailer_upstream_errors_total"] == 0
+    assert values["ipdetailer_token_configured"] == 1
+
+
+def test_metrics_skip_latency_max_before_any_upstream_call(client):
+    values = _metric_values(client.get("/metrics").get_data(as_text=True))
+    assert "ipdetailer_upstream_latency_ms_max" not in values
+    assert values["ipdetailer_upstream_calls_total"] == 0
+    assert values["ipdetailer_upstream_latency_ms_sum"] == 0

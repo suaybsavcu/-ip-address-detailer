@@ -96,6 +96,13 @@ Tarayıcınıza şunu yazın:
  "upstream": {"calls": 1, "errors": 0, "error_rate": 0.0, "avg_latency_ms": 85.3, "max_latency_ms": 85.3, "last_error": null}}
 ```
 
+**Prometheus metrikleri:**
+`GET /metrics` aynı istatistikleri Prometheus'un kazıyabileceği metin biçiminde döner (`text/plain; version=0.0.4`): `ipdetailer_cache_hits_total`, `ipdetailer_cache_misses_total`, `ipdetailer_cache_size`, `ipdetailer_cache_max_size`, `ipdetailer_upstream_calls_total`, `ipdetailer_upstream_errors_total`, `ipdetailer_upstream_latency_ms_sum`, `ipdetailer_upstream_latency_ms_max` (henüz ipinfo.io çağrısı yoksa yazılmaz) ve `ipdetailer_token_configured`. Sayaçlar süreç başından beri birikir; ortalama gecikme Prometheus'ta `rate(ipdetailer_upstream_latency_ms_sum[5m]) / rate(ipdetailer_upstream_calls_total[5m])` ile hesaplanır. Metrikler de süreç belleğinde tutulduğu için birden çok worker'da her worker kendi değerlerini verir (bkz. üretim notu).
+
+```bash
+curl http://127.0.0.1:5000/metrics
+```
+
 **Toplu sorgu:**
 `POST /api/batch` tek istekte birden fazla IP sorgular (varsayılan en fazla 50, `MAX_BATCH_SIZE` ile ayarlanır; fazlası `413`). Her IP'nin kendi durum kodu vardır, biri hatalıysa diğerleri yine döner; tekrarlanan adresler önbellek sayesinde servise bir kez gider. ipinfo.io bir kez `429` ya da `503` döndürürse (limit aşımı, ağ hatası/zaman aşımı, token sorunu) kalan önbellek dışı IP'ler için servise tekrar gidilmez; aynı hata döner ve atlanan IP sayısı `upstream_skipped` alanında raporlanır. Böylece servis çökmüşken 50 IP'lik bir istek 50 kez zaman aşımı beklemez.
 

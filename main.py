@@ -249,6 +249,43 @@ def health():
                     "upstream": upstream_stats.stats()})
 
 
+def prometheus_metrics(cache_stats: dict, upstream: dict, token_configured: bool,
+                       latency_sum_ms: float) -> str:
+    """/health istatistiklerini Prometheus metin biçimine (exposition format 0.0.4) çevirir.
+
+    Sayaçlar (`_total`) süreç başladığından beri birikir; Prometheus `rate()` ile
+    saniyelik değere çevirir. Gecikme için toplam süre ve çağrı sayısı ayrı verilir,
+    böylece ortalama `rate(sum) / rate(count)` ile istenen zaman aralığında hesaplanır.
+    Değeri olmayan oranlar (henüz istek yoksa) yazılmaz, sahte 0 üretilmez.
+    """
+    metrics = [
+        ("ipdetailer_cache_hits_total", "counter", "Önbellekten dönen sorgular", cache_stats["hits"]),
+        ("ipdetailer_cache_misses_total", "counter", "Önbellekte bulunmayan sorgular", cache_stats["misses"]),
+        ("ipdetailer_cache_size", "gauge", "Süresi dolmamış önbellek kaydı", cache_stats["size"]),
+        ("ipdetailer_cache_max_size", "gauge", "Önbellek kapasitesi", cache_stats["max_size"]),
+        ("ipdetailer_upstream_calls_total", "counter", "ipinfo.io çağrıları", upstream["calls"]),
+        ("ipdetailer_upstream_errors_total", "counter", "Başarısız ipinfo.io çağrıları", upstream["errors"]),
+        ("ipdetailer_upstream_latency_ms_sum", "counter", "ipinfo.io yanıt sürelerinin toplamı (ms)",
+         round(latency_sum_ms, 1)),
+        ("ipdetailer_upstream_latency_ms_max", "gauge", "En yavaş ipinfo.io yanıtı (ms)", upstream["max_latency_ms"]),
+        ("ipdetailer_token_configured", "gauge", "IPINFO_TOKEN tanımlı mı (1/0)", int(token_configured)),
+    ]
+    lines = []
+    for name, kind, help_text, value in metrics:
+        if value is None:
+            continue
+        lines += [f"# HELP {name} {help_text}", f"# TYPE {name} {kind}", f"{name} {value}"]
+    return "\n".join(lines) + "\n"
+
+
+@app.route("/metrics")
+def metrics():
+    """Prometheus'un kazıyabileceği (scrape) metin biçiminde önbellek ve ipinfo.io metrikleri."""
+    body = prometheus_metrics(cache.stats(), upstream_stats.stats(), TOKEN is not None,
+                              upstream_stats.total_latency_ms)
+    return body, 200, {"Content-Type": "text/plain; version=0.0.4; charset=utf-8"}
+
+
 def auth_headers(token: str) -> dict[str, str]:
     """ipinfo.io isteği için başlıklar: token Bearer olarak gönderilir, JSON istenir."""
     return {"Authorization": f"Bearer {token}", "Accept": "application/json"}
