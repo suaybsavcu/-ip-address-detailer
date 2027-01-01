@@ -418,6 +418,39 @@ def test_upstream_stats_counts_http_errors():
     assert main.UpstreamStats().stats()["error_rate"] is None
 
 
+def test_upstream_stats_concurrent_records_are_not_lost():
+    import threading
+
+    stats = main.UpstreamStats()
+    threads_n, per_thread = 8, 2000
+
+    def worker():
+        for i in range(per_thread):
+            stats.record(1.0, error="HTTP 502" if i % 2 else None)
+
+    threads = [threading.Thread(target=worker) for _ in range(threads_n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    summary, latency_sum = stats.snapshot()
+    assert summary["calls"] == threads_n * per_thread
+    assert summary["errors"] == threads_n * per_thread // 2
+    assert latency_sum == threads_n * per_thread * 1.0
+    assert summary["avg_latency_ms"] == 1.0
+
+
+def test_upstream_stats_snapshot_matches_stats():
+    stats = main.UpstreamStats()
+    stats.record(40.0)
+    stats.record(None, error="Timeout")
+    summary, latency_sum = stats.snapshot()
+    assert summary == stats.stats()
+    assert latency_sum == 40.0
+    stats.reset()
+    assert stats.snapshot() == (main.UpstreamStats().stats(), 0.0)
+
+
 def test_me_uses_remote_addr_by_default(client, monkeypatch):
     monkeypatch.setattr(main, "TRUST_PROXY", False)
     resp = client.get("/api/me", environ_base={"REMOTE_ADDR": "8.8.8.8"},

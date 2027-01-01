@@ -117,12 +117,21 @@ class UpstreamStats:
 
     Önbellek istatistiği servisin ne kadar az dışarı gittiğini, bu ise dışarı
     gidildiğinde servisin ne kadar sağlıklı ve hızlı olduğunu gösterir.
+
+    gunicorn `--threads` ile istekler eşzamanlı işlendiği için sayaçlar kilit
+    altında güncellenir; aksi halde `self.calls += 1` gibi oku-yaz işlemleri
+    birbirini ezer ve /health ile /metrics çağrı sayısını eksik gösterir.
     """
 
     def __init__(self) -> None:
+        self._lock = threading.Lock()
         self.reset()
 
     def reset(self) -> None:
+        with self._lock:
+            self._reset_locked()
+
+    def _reset_locked(self) -> None:
         self.calls = 0
         self.errors = 0
         self.total_latency_ms = 0.0
@@ -131,23 +140,36 @@ class UpstreamStats:
 
     def record(self, latency_ms: Optional[float], error: Optional[str] = None) -> None:
         """Bir çağrıyı kaydeder. Ağ hatasında yanıt olmadığı için `latency_ms` None olabilir."""
-        self.calls += 1
-        if latency_ms is not None:
-            self.total_latency_ms += latency_ms
-            self.max_latency_ms = max(self.max_latency_ms, latency_ms)
-        if error is not None:
-            self.errors += 1
-            self.last_error = error
+        with self._lock:
+            self.calls += 1
+            if latency_ms is not None:
+                self.total_latency_ms += latency_ms
+                self.max_latency_ms = max(self.max_latency_ms, latency_ms)
+            if error is not None:
+                self.errors += 1
+                self.last_error = error
+
+    def snapshot(self) -> tuple[dict, float]:
+        """`stats()` ve toplam gecikmeyi (ms) aynı anda, tutarlı biçimde döndürür.
+
+        /metrics hem çağrı sayısını hem gecikme toplamını yazar; ikisi ayrı ayrı
+        okunursa aradaki bir çağrı `rate(sum) / rate(count)` ortalamasını bozar.
+        """
+        with self._lock:
+            calls, errors = self.calls, self.errors
+            total, max_ms, last_error = self.total_latency_ms, self.max_latency_ms, self.last_error
+        stats = {
+            "calls": calls,
+            "errors": errors,
+            "error_rate": round(errors / calls, 4) if calls else None,
+            "avg_latency_ms": round(total / calls, 1) if calls else None,
+            "max_latency_ms": round(max_ms, 1) if calls else None,
+            "last_error": last_error,
+        }
+        return stats, total
 
     def stats(self) -> dict:
-        return {
-            "calls": self.calls,
-            "errors": self.errors,
-            "error_rate": round(self.errors / self.calls, 4) if self.calls else None,
-            "avg_latency_ms": round(self.total_latency_ms / self.calls, 1) if self.calls else None,
-            "max_latency_ms": round(self.max_latency_ms, 1) if self.calls else None,
-            "last_error": self.last_error,
-        }
+        return self.snapshot()[0]
 
 
 class ConfigError(RuntimeError):
@@ -281,8 +303,8 @@ def prometheus_metrics(cache_stats: dict, upstream: dict, token_configured: bool
 @app.route("/metrics")
 def metrics():
     """Prometheus'un kazıyabileceği (scrape) metin biçiminde önbellek ve ipinfo.io metrikleri."""
-    body = prometheus_metrics(cache.stats(), upstream_stats.stats(), TOKEN is not None,
-                              upstream_stats.total_latency_ms)
+    upstream, latency_sum_ms = upstream_stats.snapshot()
+    body = prometheus_metrics(cache.stats(), upstream, TOKEN is not None, latency_sum_ms)
     return body, 200, {"Content-Type": "text/plain; version=0.0.4; charset=utf-8"}
 
 

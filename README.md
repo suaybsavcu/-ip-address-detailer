@@ -64,7 +64,7 @@ Projeyi bilgisayarınızda çalıştırmak için aşağıdaki adımları izleyin
     # nginx / load balancer arkasındaysa istemci IP'si için:
     TRUST_PROXY=1 IPINFO_TOKEN=token_buraya gunicorn -w 1 --threads 4 -b 127.0.0.1:8000 main:app
     ```
-    Önbellek ve `/health` istatistikleri süreç belleğinde tutulur; her gunicorn worker'ı (`-w`) kendi ayrı önbelleğini tutar ve aynı IP her worker'da ayrıca ipinfo.io'ya gider. Bu yüzden tek worker + birden çok thread (`--threads`) önerilir; önbellek kilitli olduğu için thread'ler arasında güvenle paylaşılır.
+    Önbellek ve `/health` istatistikleri süreç belleğinde tutulur; her gunicorn worker'ı (`-w`) kendi ayrı önbelleğini tutar ve aynı IP her worker'da ayrıca ipinfo.io'ya gider. Bu yüzden tek worker + birden çok thread (`--threads`) önerilir; önbellek ve ipinfo.io istatistikleri (`/health`, `/metrics`) kilitli olduğu için thread'ler arasında güvenle paylaşılır, eşzamanlı isteklerde sayım kaybolmaz.
 
 ## 📖 Kullanım
 
