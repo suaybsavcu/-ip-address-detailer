@@ -15,9 +15,10 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 
 * **Kendi IP'n:** `GET /api/me` istemcinin kendi IP'sini sorgular (proxy arkasında `TRUST_PROXY=1`).
 * **Hızlı Yanıt:** Tekrarlayan isteklerde anında yanıt döner.
+* **İstemci Başına Hız Sınırı:** `RATE_LIMIT_PER_MINUTE=30` verilirse her istemci (IP; proxy arkasında `TRUST_PROXY=1` ile `X-Forwarded-For`) son 60 saniyede en fazla 30 `/api/*` isteği yapabilir; fazlası ipinfo.io'ya gitmeden `429` ve `Retry-After` başlığıyla döner. Kayan pencere bellek içidir (önbellek gibi tek worker varsayar); `/health` ve `/metrics` sınırlanmaz. Varsayılan `0` = kapalı.
 * **Kota Koruması:** `192.168.x.x`, `127.0.0.1`, `::1` gibi internette yönlendirilemeyen adresler `422` döner; ipinfo.io kotası boşa harcanmaz.
 * **Loglama:** Önbellek isabet/ıskaları ve ipinfo.io çağrıları (durum kodu, gecikme ms) `logging` ile yazılır; seviye `LOG_LEVEL` ortam değişkeniyle seçilir (varsayılan `INFO`, önbellek isabetleri `DEBUG`). Token loglara yazılmaz; ipinfo.io'ya URL parametresi olarak değil `Authorization: Bearer` başlığıyla gönderilir.
-* **Ayar Doğrulama:** `CACHE_MAX_SIZE`, `CACHE_TTL_SECONDS`, `MAX_BATCH_SIZE` pozitif sayı, `LOG_LEVEL` `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` olmalı; geçersiz bir değerde (ör. `CACHE_MAX_SIZE=abc`) uygulama başlarken değişken adını ve değeri söyleyen bir `ConfigError` ile durur.
+* **Ayar Doğrulama:** `CACHE_MAX_SIZE`, `CACHE_TTL_SECONDS`, `MAX_BATCH_SIZE` pozitif sayı, `RATE_LIMIT_PER_MINUTE` 0 ya da pozitif tam sayı, `LOG_LEVEL` `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` olmalı; geçersiz bir değerde (ör. `CACHE_MAX_SIZE=abc`) uygulama başlarken değişken adını ve değeri söyleyen bir `ConfigError` ile durur.
 * **Girdi Doğrulama:** Geçersiz IP'ler `400` döner ve dış servise gönderilmez. IPv6 adresleri standart biçime çevrilir (`2001:DB8::0001` ve `2001:db8::1` aynı önbellek kaydını kullanır). IPv4-mapped IPv6 adresleri IPv4'e çevrilir (`::ffff:8.8.8.8` → `8.8.8.8`); böylece çift yığınlı (dual-stack) sunucularda `/api/me` IPv4 istemcileri doğru sorgular.
 
 ## ⚠️ Hata Kodları
@@ -27,7 +28,7 @@ En önemli özelliği, **In-Memory Caching (Önbellekleme)** sistemine sahip olm
 | `400` | Geçersiz IP adresi |
 | `404` / `405` | Bilinmeyen adres ya da yanlış HTTP metodu |
 | `422` | Herkese açık olmayan adres (özel, loopback, link-local, multicast, ayrılmış); dış servise gönderilmez |
-| `429` | ipinfo.io istek limiti aşıldı; ipinfo `Retry-After` gönderdiyse aynı başlık iletilir |
+| `429` | ipinfo.io istek limiti aşıldı (ipinfo `Retry-After` gönderdiyse aynı başlık iletilir) ya da `RATE_LIMIT_PER_MINUTE` istemci sınırı doldu (`Retry-After` saniye cinsinden) |
 | `502` | ipinfo.io beklenmeyen bir hata ya da geçersiz (JSON olmayan) yanıt döndürdü |
 | `503` | ipinfo.io'ya ulaşılamadı (ağ hatası / zaman aşımı), `IPINFO_TOKEN` tanımlı değil ya da token geçersiz (401/403) |
 

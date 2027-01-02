@@ -432,6 +432,76 @@ def client_ip(req) -> str:
     return req.remote_addr or ""
 
 
+class RateLimiter:
+    """İstemci başına kayan pencereli (sliding window) istek sınırlayıcı.
+
+    Son `window` saniyedeki istek zamanları istemci anahtarı (IP) başına tutulur; sınır
+    dolduysa istek reddedilir ve en eski isteğin pencereden çıkmasına kalan süre döner.
+    Tek bir istemcinin döngüyle çok sayıda farklı IP sorgulayıp ipinfo.io kotasını
+    bitirmesini önler. Bellek içidir: gunicorn'da tek worker ile çalıştırın (önbellekle aynı).
+    `limit <= 0` sınırlamayı kapatır.
+    """
+
+    def __init__(self, limit: int, window: float = 60.0, max_clients: int = 10000,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self.limit = limit
+        self.window = window
+        self.max_clients = max_clients
+        self._clock = clock
+        self._hits: "OrderedDict[str, list[float]]" = OrderedDict()
+        self._lock = threading.Lock()
+        self.rejected = 0
+
+    def check(self, key: str) -> Optional[float]:
+        """İsteği kaydeder; izin verilirse None, reddedilirse kaç saniye sonra deneneceğini döndürür."""
+        if self.limit <= 0:
+            return None
+        now = self._clock()
+        with self._lock:
+            hits = [t for t in self._hits.pop(key, []) if now - t < self.window]
+            if len(hits) >= self.limit:
+                self._hits[key] = hits
+                self.rejected += 1
+                return max(0.0, self.window - (now - hits[0]))
+            hits.append(now)
+            self._hits[key] = hits  # en son kullanılan sona taşınır
+            while len(self._hits) > self.max_clients:
+                self._hits.popitem(last=False)
+            return None
+
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()
+            self.rejected = 0
+
+
+def env_rate_limit(env=None) -> int:
+    """`RATE_LIMIT_PER_MINUTE`: istemci başına dakikadaki en fazla /api isteği (0 ya da boş = kapalı)."""
+    env = os.environ if env is None else env
+    raw = env.get("RATE_LIMIT_PER_MINUTE", "0").strip()
+    if raw in ("", "0"):
+        return 0
+    return env_number("RATE_LIMIT_PER_MINUTE", raw, int, env=env)
+
+
+rate_limiter = RateLimiter(env_rate_limit())
+
+
+@app.before_request
+def enforce_rate_limit():
+    """/api/* isteklerine istemci başına sınır uygular; /health ve /metrics hariç tutulur."""
+    if not request.path.startswith("/api/"):
+        return None
+    retry_after = rate_limiter.check(client_ip(request))
+    if retry_after is None:
+        return None
+    seconds = max(1, int(retry_after + 0.999))
+    logger.warning("rate limit exceeded for client, retry after %ss", seconds)
+    resp = jsonify({"error": "Çok fazla istek, daha sonra tekrar deneyin", "retry_after": str(seconds)})
+    resp.headers["Retry-After"] = str(seconds)
+    return resp, 429
+
+
 def select_fields(body: dict, fields_param: Optional[str]) -> dict:
     """`?fields=country,asn` verilirse yalnızca istenen alanları (ve her zaman `ip`) döndürür.
 

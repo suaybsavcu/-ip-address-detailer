@@ -607,3 +607,54 @@ def test_metrics_skip_latency_max_before_any_upstream_call(client):
     assert "ipdetailer_upstream_latency_ms_max" not in values
     assert values["ipdetailer_upstream_calls_total"] == 0
     assert values["ipdetailer_upstream_latency_ms_sum"] == 0
+
+
+class LimiterClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_rate_limiter_sliding_window():
+    clock = LimiterClock()
+    limiter = main.RateLimiter(2, window=60.0, clock=clock)
+    assert limiter.check("a") is None
+    clock.now += 10
+    assert limiter.check("a") is None
+    assert limiter.check("a") == pytest.approx(50.0)  # ilk istek 50 sn sonra pencereden çıkar
+    assert limiter.check("b") is None  # başka istemci etkilenmez
+    clock.now += 50
+    assert limiter.check("a") is None
+    assert limiter.rejected == 1
+
+
+def test_rate_limiter_disabled_and_client_cap():
+    assert all(main.RateLimiter(0).check("a") is None for _ in range(100))
+    limiter = main.RateLimiter(1, max_clients=2)
+    for key in ("a", "b", "c"):
+        assert limiter.check(key) is None
+    assert limiter.check("a") is None  # en eski istemci atıldığı için yeniden izin verilir
+
+
+def test_env_rate_limit_parsing():
+    assert main.env_rate_limit({}) == 0
+    assert main.env_rate_limit({"RATE_LIMIT_PER_MINUTE": "0"}) == 0
+    assert main.env_rate_limit({"RATE_LIMIT_PER_MINUTE": "30"}) == 30
+    for bad in ("abc", "-5"):
+        with pytest.raises(main.ConfigError):
+            main.env_rate_limit({"RATE_LIMIT_PER_MINUTE": bad})
+
+
+def test_api_returns_429_with_retry_after_when_limit_exceeded(client, monkeypatch):
+    monkeypatch.setattr(main, "rate_limiter", main.RateLimiter(2))
+    assert client.get("/api/8.8.8.8").status_code == 200
+    assert client.get("/api/1.1.1.1").status_code == 200
+    resp = client.get("/api/8.8.4.4")
+    assert resp.status_code == 429
+    assert int(resp.headers["Retry-After"]) >= 1
+    assert resp.get_json()["retry_after"] == resp.headers["Retry-After"]
+    assert len(client.calls) == 2  # reddedilen istek ipinfo.io'ya gitmez
+    assert client.get("/health").status_code == 200  # izleme uçları sınırlanmaz
+    assert client.get("/metrics").status_code == 200
